@@ -453,7 +453,47 @@ stepDay=function(){archive391();return step391()};
 function key391(m,o,d){let w=Math.ceil(d/7);return m===3?o.id+'w'+w:[6,10].includes(m)?m+'w'+w:m===9?'event'+w:m===12?o.id+(o.kind==='service'?'w'+w:''):o.id;}
 function historical391(d,id,fn){let live=S,b=live.days391?.[d];if(!b?.students?.[id])throw Error('No hay registro histórico de esta jornada y alumno');let p=clone(b.students[id]);for(let k of ['assets','owned','used','marks','groups','history'])p[k]=Object.values(p[k]||{});S={...live,day:d,catalog:clone(b.catalog),settings:clone(b.settings),quotes:clone(b.quotes||{}),students:[p],treasury:b.treasury,fund:b.fund,log:[]};try{return fn(p)}finally{S=live}}
 function options391(d,p,m){return historical391(d,p.id,h=>list(m).filter(o=>canAction(h,m,o)).map(o=>({o,done:p.used.includes(key391(m,o,d))||m===0&&!!p.home||m===1&&!!p.vehicle})));}
-function recoverApply391(d,id,m,oid,buy=false){let p=S.students.find(x=>x.id===id),official=S.day;if(!p||d>=official)throw Error('Jornada no recuperable');let b=S.days391?.[d];if(!b)throw Error('Sin registro histórico');let o=b.catalog[m].find(x=>x.id===oid);if(!o)throw Error('Opción histórica inexistente');if(options391(d,p,m).find(x=>x.o.id===oid)?.done)throw Error('Actividad ya realizada');if([11,13,9].includes(m)||m===8&&Number.isFinite(stock36(o)))throw Error('Operación automática, compartida o sorteo: requiere reconstrucción histórica segura');if(m===7||m===8)throw Error('Vencimientos o cotizaciones posteriores: recuperación bloqueada hasta reconstruir el historial');if(m===0&&official>=8||m===1&&official>=15||m===2&&official>=8||m===5&&official>d+2||m===12&&official>d+1)throw Error('Existen posibles cobros o sucesos posteriores dependientes; no se modificará la partida');if(d<=Math.floor((official-1)/7)*7)return recoverClosed391(d,id,m,o);let result=historical391(d,id,h=>{let old=clone(h),t=S.treasury;if(m===0){validateAction(h,m,o);if(h.home)throw Error('Ya tiene vivienda');if(buy&&!o.entry)throw Error('Compra no disponible');change(h,o.name,-(buy?o.entry+o.mortgage:o.price));h.home={...o,buy};if(buy)h.home.equity=round(o.entry+o.mortgage*.8)}else apply(h,m,o);return {old,h,treasury:round(S.treasury-t),logs:clone(S.log)}});let {old,h}=result;let changed=Object.keys(h).filter(k=>!eq37(old[k],h[k])&&k!=='history');for(let k of changed){if(k==='cash'){if(p.cash+h.cash-old.cash<0)throw Error('Saldo actual insuficiente');continue;}if(!eq37(p[k],old[k]))throw Error('Conflicto posterior en '+k+'; operación no aplicada');}if(S.treasury+result.treasury<0)throw Error('Presupuesto público insuficiente');for(let k of changed)p[k]=k==='cash'?round(p.cash+h.cash-old.cash):clone(h[k]);p.history.push(...h.history.slice(old.history.length));S.log.push(...result.logs);S.treasury=round(S.treasury+result.treasury);note(p,'Recuperación de jornada '+d);}
+function recoverHousingAtDay8(d,p,o,buy){
+  const balance=p.closed38?.[1];
+  if(!balance||balance.home||p.home)throw Error('No hay un cierre de la primera semana compatible con esta recuperación');
+  if(buy&&!o.entry)throw Error('Esta vivienda solo se puede alquilar');
+  const price=round(buy?o.entry+o.mortgage:o.price);
+  historical391(d,p.id,h=>{
+    validateAction(h,0,o);
+    if(h.home||h.cash<price)throw Error('La vivienda no estaba disponible para este alumno en el día 1');
+  });
+  const seventh=S.days391?.[7]?.students?.[p.id];
+  const utility=p.history.find(item=>item.day===8&&item.name==='Luz y agua');
+  if(!utility||!seventh)throw Error('Falta el recibo original del día 8');
+  if(seventh.vouchers?.energy||utility.unpaid>0)throw Error('El recibo original incluye un bono o deuda que requiere revisión');
+  const day7=S.days391[7];
+  const waste=day7.catalog?.[11]?.find(tax=>tax.id==='11-1');
+  const priorWaste=p.history.find(item=>item.day===8&&(item.taxId==='11-1'||item.name===waste?.name));
+  const wasteCharge=priorWaste?round((day7.settings['waste'+o.id.split('-')[1]]||0)+priorWaste.amount):0;
+  if(priorWaste?.unpaid>0)throw Error('La tasa original de basuras quedó impagada y requiere revisión');
+  const utilities=round((o.bills?.[0]||0)+(o.bills?.[1]||0));
+  if(p.cash-price-utilities-Math.max(0,wasteCharge)<reserved393(p.id))
+    throw Error('Saldo disponible insuficiente para la vivienda y la regularización del día 8');
+  if(S.treasury+wasteCharge<0)throw Error('Presupuesto público insuficiente para devolver la tasa de basuras');
+  const home={...o,buy};
+  if(buy)home.equity=round(o.entry+o.mortgage*.8);
+  const originalDay=S.day;
+  S.day=d;
+  try{change(p,(buy?'Compra recuperada: ':'Alquiler recuperado: ')+o.name,-price)}
+  finally{S.day=originalDay}
+  p.home=home;
+  balance.home=clone(home);
+  replay38(p,1,0,0,round(-price+(home.equity||0)));
+  if(utilities)change(p,'Regularización de luz y agua · Día 8',-utilities);
+  if(wasteCharge>0)tax(p,'Regularización de basuras · Día 8',wasteCharge);
+  if(wasteCharge<0){
+    change(p,'Regularización de basuras · Día 8',-wasteCharge);
+    p.tax=round(p.tax+wasteCharge);
+    S.treasury=round(S.treasury+wasteCharge);
+  }
+  note(p,'Recuperación de jornada '+d);
+}
+function recoverApply391(d,id,m,oid,buy=false){let p=S.students.find(x=>x.id===id),official=S.day;if(!p||d>=official)throw Error('Jornada no recuperable');let b=S.days391?.[d];if(!b)throw Error('Sin registro histórico');let o=b.catalog[m].find(x=>x.id===oid);if(!o)throw Error('Opción histórica inexistente');if(options391(d,p,m).find(x=>x.o.id===oid)?.done)throw Error('Actividad ya realizada');if([11,13,9].includes(m)||m===8&&Number.isFinite(stock36(o)))throw Error('Operación automática, compartida o sorteo: requiere reconstrucción histórica segura');if(m===7||m===8)throw Error('Vencimientos o cotizaciones posteriores: recuperación bloqueada hasta reconstruir el historial');if(m===0&&d===1&&official===8)return recoverHousingAtDay8(d,p,o,buy);if(m===0&&official>=8||m===1&&official>=15||m===2&&official>=8||m===5&&official>d+2||m===12&&official>d+1)throw Error('Existen posibles cobros o sucesos posteriores dependientes; no se modificará la partida');if(d<=Math.floor((official-1)/7)*7)return recoverClosed391(d,id,m,o);let result=historical391(d,id,h=>{let old=clone(h),t=S.treasury;if(m===0){validateAction(h,m,o);if(h.home)throw Error('Ya tiene vivienda');if(buy&&!o.entry)throw Error('Compra no disponible');change(h,o.name,-(buy?o.entry+o.mortgage:o.price));h.home={...o,buy};if(buy)h.home.equity=round(o.entry+o.mortgage*.8)}else apply(h,m,o);return {old,h,treasury:round(S.treasury-t),logs:clone(S.log)}});let {old,h}=result;let changed=Object.keys(h).filter(k=>!eq37(old[k],h[k])&&k!=='history');for(let k of changed){if(k==='cash'){if(p.cash+h.cash-old.cash<0)throw Error('Saldo actual insuficiente');continue;}if(!eq37(p[k],old[k]))throw Error('Conflicto posterior en '+k+'; operación no aplicada');}if(S.treasury+result.treasury<0)throw Error('Presupuesto público insuficiente');for(let k of changed)p[k]=k==='cash'?round(p.cash+h.cash-old.cash):clone(h[k]);p.history.push(...h.history.slice(old.history.length));S.log.push(...result.logs);S.treasury=round(S.treasury+result.treasury);note(p,'Recuperación de jornada '+d);}
 function historicalWealthTax(p){
   if(p.wealthTaxReceipt)return p.wealthTaxReceipt;
   for(const [key,day] of Object.entries(S.days391||{})){
@@ -523,7 +563,21 @@ function recoverClosed391(d,id,m,o){
 }
 
 recover37=function(d){let p=P();if(!p||d>=S.day)return;let b=S.days391?.[d];if(!b?.students?.[p.id])return alert('No existe registro histórico de esta jornada. No se utilizarán precios actuales como si fueran históricos.');let official=S.day,id=p.id;let rows=[];for(let m=0;m<14;m++){if(m===11){rows.push('<p>Hacienda: cobros automáticos; no se repiten.</p>');continue;}let opts=options391(d,p,m);if(!opts.length)continue;rows.push(`<h3>${esc(labels33[m]||names[m])}</h3>`+opts.map(({o,done})=>`<p>${esc(o.name)} · ${eur(o.price)} · ${done?'Realizada':`<button type="button" onclick="recoverChoice391(${d},${m},${JSON.stringify(o.id).replace(/"/g,'&quot;')})">Pendiente</button>`}</p>`).join(''));}open('Jornada individual '+d+' · '+p.name,`<p>Jornada oficial: ${official}. Suministros e impuestos automáticos no se repiten.</p>${rows.join('')}<p><button type="button" onclick="document.getElementById('modal').close()">Volver a la jornada oficial</button></p>`,()=>{});};
-function recoverChoice391(d,m,id){let p=P();if(!p)return;let buy=m===0&&confirm('¿Comprar vivienda? Cancelar selecciona alquiler.');if(!confirm('¿Registrar actividad pendiente del día '+d+'?'))return;return act(()=>recoverApply391(d,p.id,m,id,buy));}
+function recoverChoice391(d,m,id){
+  const p=P();
+  if(!p)return;
+  if(m===0){
+    const home=S.days391?.[d]?.catalog?.[0]?.find(o=>o.id===id);
+    if(!home)return alert('Vivienda histórica no disponible');
+    open('Recuperar vivienda · Día '+d,`<p>${esc(home.name)}</p><label>Modalidad<select name="buy">
+      <option value="0">Alquiler ${eur(home.price)}</option>
+      ${home.entry?`<option value="1">Compra ${eur(home.entry+home.mortgage)}</option>`:''}
+      </select></label>`,form=>recordPurchase(p,home.name,'Vivienda recuperada',()=>recoverApply391(d,p.id,m,id,form.get('buy')==='1')));
+    return;
+  }
+  if(!confirm('¿Registrar actividad pendiente del día '+d+'?'))return;
+  return act(()=>recoverApply391(d,p.id,m,id));
+}
 
 
 // 3.9.3 — property auctions: integer-cent allocation and persistent commitments.
