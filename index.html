@@ -115,10 +115,15 @@ function upgradeCatalog(c){
   c[12]=c[12].filter(option=>option.id!=='12-12');
   const welfareAnchor=c[12].find(option=>option.id==='12-0')||c[12].find(option=>!option.privateFor);
   if(welfareAnchor&&!welfareAnchor.privateCatalogReady){
-    for(const option of privateLeisureDefaults)if(!c[12].some(item=>item.id===option.id))
+    for(const option of privateLeisureDefaults)if(![6,10,12].some(module=>c[module].some(item=>item.id===option.id)))
       c[12].push({...option,kind:'private'});
     welfareAnchor.privateCatalogReady=true;
   }
+  for(const option of c[12].filter(item=>item.kind==='private'&&privateLeisureDefaults.some(entry=>entry.id===item.id))){
+    const module=option.privateFor==='12-5'?10:6;
+    if(!c[module].some(item=>item.id===option.id))c[module].push(option);
+  }
+  c[12]=c[12].filter(option=>option.kind!=='private'||!privateLeisureDefaults.some(entry=>entry.id===option.id));
   for(const option of c[12]){
     if(!['12-8','12-9'].includes(option.id)||option.bonoDuplicado)continue;
     option.price=roundCatalogValue(option.price*2);
@@ -172,7 +177,44 @@ function save(){if(mode==='local'){localStorage.setItem('sobreviviendo-v2-demo',
 async function act(fn,record=true){if(busy)return;if(mode==='cloud'&&!connected){alert('Sin conexión: operación bloqueada');return}const before=clone(S);busy=true;try{fn();await save();if(record){undo.push(before);if(undo.length>15)undo.shift()}return true}catch(e){S=e.latest||before;alert(e.message)}finally{busy=false;window.flushRemote?.();render()}}
 function open(title,html,fn){$('modal').innerHTML=`<h2>${esc(title)}</h2><form id="modalform">${html}<div class="row" style="margin-top:16px"><button class="primary" type="submit">Confirmar</button><button type="button" id="cancel">Cancelar</button></div></form>`;$('cancel').onclick=()=>$('modal').close();$('modalform').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);$('modal').close();fn(f)};$('modal').showModal()}
 function field(n,label,v='',type='text'){return `<label>${esc(label)}<input name="${n}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(v)}" required></label>`}
-function addStudent(){open('Nuevo alumno',field('name','Alias')+`<label>Salario inicial<select name="salary">${salaries.map(x=>`<option>${x}</option>`).join('')}</select></label>`,f=>act(()=>{if(S.day!==1)throw Error('Añade alumnos antes de avanzar');let name=f.get('name').trim();if(!name||S.students.some(p=>p.name.toLowerCase()===name.toLowerCase()))throw Error('Alias vacío o repetido');let p=pupil(name,+f.get('salary'));S.students.push(p);selected=p.id;scheduledTaxes(p,1)}))}
+function enrollmentPreview(name,salary){
+  if(S.day!==1)throw Error('Añade alumnos antes de avanzar');
+  if(!name||S.students.some(p=>p.name.toLowerCase()===name.toLowerCase()))throw Error('Alias vacío o repetido');
+  if(!salaries.includes(salary))throw Error('Selecciona un salario válido');
+  const current=S;
+  const student=pupil(name,salary);
+  const irpf=list(11).find(tax=>tax.id==='11-0'&&!tax.disabled&&tax.day===1);
+  const rate=irpf?(S.settings['irpf'+salary]??rates[salaries.indexOf(salary)]):null;
+  try{
+    S={...current,log:[]};
+    scheduledTaxes(student,1);
+  }finally{S=current}
+  return {salary,rate,balance:student.cash,taxes:student.history};
+}
+function addStudent(){
+  open('Nuevo alumno',field('name','Alias')+
+    `<label>Salario bruto inicial<select name="salary">${salaries.map(x=>`<option value="${x}">${eur(x)}</option>`).join('')}</select></label>`,
+    form=>{
+      const name=String(form.get('name')||'').trim(), salary=Number(form.get('salary'));
+      try{
+        const preview=enrollmentPreview(name,salary);
+        const irpf=preview.taxes.find(entry=>entry.taxId==='11-0');
+        const other=preview.taxes.filter(entry=>entry.taxId!=='11-0'&&entry.amount<0);
+        open('Aviso de IRPF nómina · Día 1',`<p>Alumno: <strong>${esc(name)}</strong></p>
+          <p>Salario bruto inicial: <strong>${eur(salary)}</strong></p>
+          <p>IRPF nómina${preview.rate!==null?' ('+preview.rate+' %)':''}: <strong>${eur(Math.abs(irpf?.amount||0))}</strong>${irpf?' de descuento.':' · Sin cobro en esta alta.'}</p>
+          ${other.length?`<ul>${other.map(entry=>`<li>${esc(entry.name)}: ${eur(-entry.amount)}</li>`).join('')}</ul>`:''}
+          <p>Saldo inicial después de impuestos: <strong>${eur(preview.balance)}</strong></p>
+          <p>Al confirmar, se dará de alta al alumno y se registrarán estos cobros.</p>`,()=>act(()=>{
+            if(!eq37(preview,enrollmentPreview(name,salary)))throw Error('Han cambiado los importes. Abre otra vez el alta para revisar el IRPF.');
+            const student=pupil(name,salary);
+            S.students.push(student);
+            selected=student.id;
+            scheduledTaxes(student,1);
+          }));
+      }catch(error){alert(error.message)}
+    });
+}
 function used(p,key){if(p.used.includes(key))throw Error('Ya realizado');p.used.push(key)}function taxRate(id,fallback){let o=list(11).find(x=>x.id===id);return !o||o.disabled?0:o.price??fallback}function indirectTax(id,base,included=false){
   const option=list(11).find(o=>o.id===id);
   if(!option||option.disabled||base<=0)return null;
@@ -222,7 +264,7 @@ function takeHome(p,o,buy){
 }
 
 const replacementDays=[9,16,23];
-function validateAction(p,m,o){if(!S.students.includes(p))throw Error('Alumno no disponible');if(S.day>28||o.disabled)throw Error('Opción no disponible');if(o.week&&o.week!==week())throw Error('Oferta de otra semana');let d=S.day;let allowed={0:lastHousingChange(p)?[1,...replacementDays]:[1],1:[2,...replacementDays],2:[3,...replacementDays],3:[1,9,16,23],4:Array.from({length:26},(_,i)=>i+3),5:[2,3],6:[3,10,17,24],8:[4,11,18,25],9:[5,12,19,26],10:[6,13,20,27],13:[7,14,21,28]};if(m===7&&o.kind==='deposit'&&![4,11,18,25].includes(d))throw Error('Depósitos los jueves');if(allowed[m]&&!allowed[m].includes(d))throw Error('Disponible en el día correspondiente del calendario');if(m===11)throw Error('Impuesto automático');if(m===4&&o.id==='4-6'&&!p.owned.some(x=>x.id==='2-13'))throw Error('Requiere consola');if(m===12)return o.kind==='private'?privateBenefit(p,o):publicBenefit(p,o);if(m===9){if(o.medical)throw Error('Evento médico automático');if(p.used.includes('event'+week()))throw Error('Imprevisto semanal ya realizado');if((o.baseId||o.id)==='9-25'&&!(p.vehicle?.tax>0))throw Error('El servicio de grúa requiere un vehículo a motor');if((o.baseId||o.id)==='9-17'&&!(p.vehicle?.price>0)||(o.baseId||o.id)==='9-18'&&!p.home||(o.baseId||o.id)==='9-15'&&!p.owned.some(x=>['2-6','2-7'].includes(x.id))||(o.baseId||o.id)==='9-16'&&!p.owned.some(x=>x.module===2))throw Error('Imprevisto incompatible');}}
+function validateAction(p,m,o){if(!S.students.includes(p))throw Error('Alumno no disponible');if(S.day>28||o.disabled)throw Error('Opción no disponible');if(o.week&&o.week!==week())throw Error('Oferta de otra semana');let d=S.day;let allowed={0:lastHousingChange(p)?[1,...replacementDays]:[1],1:[2,...replacementDays],2:[3,...replacementDays],3:[1,9,16,23],4:Array.from({length:26},(_,i)=>i+3),5:[2,3],6:[3,10,17,24],8:[4,11,18,25],9:[5,12,19,26],10:[6,13,20,27],13:[7,14,21,28]};if(m===7&&o.kind==='deposit'&&![4,11,18,25].includes(d))throw Error('Depósitos los jueves');if(allowed[m]&&!allowed[m].includes(d))throw Error('Disponible en el día correspondiente del calendario');if(m===11)throw Error('Impuesto automático');if(m===4&&o.id==='4-6'&&!p.owned.some(x=>x.id==='2-13'))throw Error('Requiere consola');if(o.kind==='private'&&o.privateFor)return privateBenefit(p,o,m);if(m===12)return publicBenefit(p,o);if(m===9){if(o.medical)throw Error('Evento médico automático');if(p.used.includes('event'+week()))throw Error('Imprevisto semanal ya realizado');if((o.baseId||o.id)==='9-25'&&!(p.vehicle?.tax>0))throw Error('El servicio de grúa requiere un vehículo a motor');if((o.baseId||o.id)==='9-17'&&!(p.vehicle?.price>0)||(o.baseId||o.id)==='9-18'&&!p.home||(o.baseId||o.id)==='9-15'&&!p.owned.some(x=>['2-6','2-7'].includes(x.id))||(o.baseId||o.id)==='9-16'&&!p.owned.some(x=>x.module===2))throw Error('Imprevisto incompatible');}}
 function canAction(p,m,o){
   if(!p)return false;
   if(m===12&&healthcareIds.has(o.id))return !!(benefitStatus(p,o).benefit||benefitStatus(p,clinicOption(o)).benefit);
@@ -251,7 +293,7 @@ function receiptDetails(module,option,p){
     if(vehicle.tax>0)details.push(`Día 15 · Impuesto de circulación (IVTM): ${eur(vehicle.tax)} si ya tiene el vehículo al comenzar la jornada.`);
     return details;
   }
-  if(module===12&&option.kind==='private')return [
+  if(option?.kind==='private'&&option.privateFor)return [
     'Servicio privado pagado por el alumno. Coste para el Tesoro: '+eur(0)+'.',
     `Efecto: +${option.health||0} Salud · +${option.well||0} Bienestar, hasta el máximo de 10.`
   ];
@@ -274,7 +316,7 @@ function receiptTaxLine(tax){
   return `${tax.name} (${tax.rate}%): ${eur(tax.amount)} ${tax.included?'ya incluido en el precio, sobre una base de '+eur(tax.base):'sobre una base de '+eur(tax.base)}${tax.payer?' · Lo paga '+tax.payer:''}${tax.reason?' · '+tax.reason:''}.`;
 }
 
-function purchaseReceipt(title,rows){
+function purchaseReceipt(title,rows,followup){
   const modal=$('modal');
   modal.innerHTML=`<h2>${esc(title)}</h2>
     ${rows.map(({pupil,item,amount,balance,taxes=[],details=[],publicCost,publicAid})=>`<section>
@@ -286,7 +328,10 @@ function purchaseReceipt(title,rows){
         ${taxes.length?`<ul>${taxes.map(tax=>`<li>${esc(receiptTaxLine(tax))}</li>`).join('')}</ul>`:'<p>Sin impuesto en esta operación.</p>'}`}
       ${details.length?`<ul>${details.map(detail=>`<li>${esc(detail)}</li>`).join('')}</ul>`:''}
     </section>`).join('')}
-    <form method="dialog"><button class="primary" autofocus>Aceptar</button></form>`;
+    ${followup?`<p>La atención sanitaria se elige aparte del coste del imprevisto.</p>
+      <button type="button" class="primary" id="receiptFollowup">${esc(followup.label)}</button>`:''}
+    <form method="dialog"><button ${followup?'':'class="primary" autofocus'}>Aceptar</button></form>`;
+  if(followup)$('receiptFollowup').onclick=followup.run;
   if(!modal.open)modal.showModal();
 }
 function receiptRow(p,item,before,historyStart=p.history.length,details=[]){
@@ -374,6 +419,7 @@ function purchase(m,id){let p=P(),o=list(m).find(x=>x.id===id);if(!p||!o)return;
   },m,o);
 });return}  if(m===12)return recordPurchase(p,o.name,o.kind==='private'?'Servicio privado contratado':o.kind==='aid'?'Ayuda concedida':'Servicio público utilizado',()=>apply(p,m,o),m,o);
   if(m===11)return act(()=>apply(p,m,o));
+  if(o.kind==='private'&&o.privateFor)return recordPurchase(p,o.name,'Servicio privado contratado',()=>apply(p,m,o),m,o);
   const title=m===5?'Seguro contratado':m===7?(o.kind==='loan'?'Préstamo confirmado':'Depósito confirmado'):[4,6,10].includes(m)?'Contratación confirmada':'Compra confirmada';
   return recordPurchase(p,o.name,title,()=>apply(p,m,o),m,o);
 }
@@ -505,6 +551,20 @@ function confirmGeniallyEvent(p,day,result){
     open('Confirmar resultado de Genially',message,()=>saveGeniallyEvent(p,day,result,outcome?.grade));
   }catch(error){alert(error.message)}
 }
+function illnessFollowup(patient,result){
+  const ids=result==='physical'?
+    (patient.health<=2?['12-2','12-0']:['12-0']):
+    result==='emotional'?['12-1']:[];
+  const service=ids.map(id=>list(12).find(item=>item.id===id))
+    .find(item=>item&&canAction(patient,12,item));
+  if(!service)return;
+  return {label:'Elegir atención · '+service.name,run:()=>{
+    const pupil=S.students.find(student=>student.id===patient.id);
+    const option=list(12).find(item=>item.id===service.id);
+    if(!pupil||!option)return alert('Servicio no disponible');
+    healthcareChoice(pupil,option);
+  }};
+}
 async function saveGeniallyEvent(p,day,result,expectedGrade){
   let row;
   const saved=await act(()=>{
@@ -532,7 +592,11 @@ async function saveGeniallyEvent(p,day,result,expectedGrade){
     if(unpaid>0)details.push('Pendiente de pago: '+eur(unpaid)+'.');
     row=receiptRow(p,title,before,historyStart,details);
   });
-  if(saved)purchaseReceipt('Resultado de Genially registrado', [row]);
+  if(saved){
+    const patient=S.students.find(student=>student.id===p.id);
+    const followup=patient&&illnessFollowup(patient,result);
+    purchaseReceipt('Resultado de Genially registrado',[row],followup);
+  }
   return saved;
 }
 function publicBudgetSummary(pupil){
@@ -562,13 +626,15 @@ function healthServiceRequirement(p,id){
   if(id==='12-1'&&p.well>7)throw Error('Requiere 7 de Bienestar o menos');
   if(id==='12-2'&&p.health>2)throw Error('Requiere 2 de Salud o menos');
 }
-function privateBenefit(p,o){
+function privateBenefit(p,o,module=12){
   const corresponding=o.privateFor;
   const dates=publicDates[corresponding];
-  if(dates&&!dates.includes(S.day))throw Error('Disponible los días '+dates.join(', '));
+  if(module===12&&dates&&!dates.includes(S.day))throw Error('Disponible los días '+dates.join(', '));
   healthServiceRequirement(p,corresponding);
   const usage=corresponding+'w'+week();
   if(p.used.includes(usage))throw Error('Ya se ha utilizado este tipo de servicio esta semana');
+  if([6,10].includes(module)&&p.used.includes(module+'w'+week()))
+    throw Error('Ya se eligió una actividad en esta sección esta semana');
   if(p.cash-o.price<reserved393(p.id))throw Error('Saldo insuficiente para pagar el servicio privado');
   return {usage,amount:o.price,private:true};
 }
@@ -625,16 +691,35 @@ function publicBenefit(p,o){
   if(publicAvailable(o)<amount)throw Error('Presupuesto público insuficiente o reservado para necesidades esenciales');
   return {usage,amount,credit:publicCredits[id]};
 }
+function publicCardCosts(p,o){
+  const type=publicOptionType(o);
+  if(healthcareIds.has(o.id)){
+    const clinic=clinicOption(o);
+    return `<small><strong>${type}</strong></small>
+      <small><strong>Pública</strong> · Tesoro: ${eur(o.price)} · Alumno: ${eur(0)} · +${o.health||0} Salud · +${o.well||0} Bienestar</small>
+      <small><strong>Privada</strong> · Tesoro: ${eur(0)} · Alumno: ${eur(clinic.price)} · +${clinic.health} Salud · +${clinic.well} Bienestar</small>`;
+  }
+  const cost=o.kind==='aid'?'Ayuda máxima: '+eur(o.price):'Tesoro: '+eur(o.price)+' · Alumno: '+eur(0);
+  const description=publicUseLabel(p,o);
+  return `<small><strong>${type}</strong></small><small>${esc(cost)}.</small>${description?`<small>${esc(description)}</small>`:''}`;
+}
 function publicUseLabel(p,o){
   if(o.kind==='private')return 'El alumno paga '+eur(o.price)+'. Tesoro: '+eur(0)+'.';
-  if(healthcareIds.has(o.id))return 'Coste público: '+eur(o.price)+' al Tesoro. Clínica privada: '+eur(o.price)+' al alumno.';
+
   if(!p)return '';
   try{
     const {amount}=validateAction(p,12,o);
-    return o.kind==='aid'?'Importe que recibiría: '+eur(amount):'El alumno paga '+eur(0)+'.';
+    return o.kind==='aid'?'Importe que recibiría: '+eur(amount):'';
   }catch(error){return error.message+'.'}
 }
-function apply(p,m,o){const benefit=validateAction(p,m,o);if(S.day>28)throw Error('Partida terminada');let cost=m===8&&o.kind==='market'?(S.quotes?.[o.id]??o.price):(o.price||0);if(m===3&&p.owned.some(x=>x.id==='2-18'))cost=round(cost*.9);let grossCost=cost;let voucher=m===3&&o.nutrition>0&&!o.risk?'food':m===6?'culture':null;if(voucher&&cost>0){let credit=Math.min(cost,p.vouchers?.[voucher]||0);if(credit){p.vouchers[voucher]=round(p.vouchers[voucher]-credit);cost=round(cost-credit)}}if(m===1){if(p.vehicle)throw Error('Ya tienes transporte');change(p,o.name,-acquisitionCost(1,o));p.vehicle={...o};if(o.condition)registerPurchaseTax(p,acquisitionTax(1,o));else vat(p,m,cost);return}if([2,4,5].includes(m)){used(p,o.id);p.owned.push({...o,module:m});if(m===5&&p.owned.filter(x=>x.module===5).some(x=>x.id!==o.id&&(x.id==='5-2'||o.id==='5-2')))throw Error('Cobertura duplicada')}if(m===3){vatFood=o.vat??foodRate(o);used(p,o.id+'w'+week());p.nutrition+=o.nutrition||0;if(o.nutrition>0&&o.group<7&&!p.groups.includes(o.group))p.groups.push(o.group);let w=Math.min(o.well||0,Math.max(0,S.settings.foodWellCap-p.foodWell));p.foodWell+=w;change(p,o.name,-cost,0,w);p.risk+=o.risk||0;vat(p,m,grossCost);return}if([6,10].includes(m)){used(p,m+'w'+week());if(o.health>0)p.exerciseWeek=week()}if(m===7){if(o.kind==='loan'){if(p.debts>0)throw Error('Liquida la deuda pendiente antes de solicitar otro préstamo');used(p,o.id);change(p,o.name,cost);p.debts=round(p.debts+o.repay);return}if(S.day+o.days>28)throw Error('Vencimiento posterior al final');used(p,o.id);change(p,o.name,-cost);p.assets.push({...o,value:cost,due:S.day+o.days});return}if(m===8){if(o.kind==='property'){if(p.assets.some(a=>a.kind==='property')||p.cash-cost<S.settings.propertyReserve||p.debts>0)throw Error('Una propiedad y reserva de 100 €');change(p,o.name,-cost);p.assets.push({...o,debt:o.value-cost,bought:S.day});return}p.marketBudget=p.marketBudget||{};let budget=p.marketBudget[S.day]||(p.marketBudget[S.day]={limit:round(p.cash*S.settings.marketLimit/100),spent:0});if(cost+budget.spent>budget.limit+.001)throw Error('Límite conjunto del 40 % de liquidez');change(p,o.name,-cost);p.assets.push({...o,price:cost,value:cost,bought:S.day});budget.spent=round(budget.spent+cost);return}if(m===9){
+function apply(p,m,o){const benefit=validateAction(p,m,o);if(S.day>28)throw Error('Partida terminada');
+  if(benefit?.private){
+    used(p,benefit.usage);
+    if([6,10].includes(m))used(p,m+'w'+week());
+    change(p,o.name,-benefit.amount,o.health,o.well);
+    if([6,10].includes(m)&&o.health>0||o.privateFor==='12-3'&&o.health>0)p.exerciseWeek=week();
+    return;
+  }let cost=m===8&&o.kind==='market'?(S.quotes?.[o.id]??o.price):(o.price||0);if(m===3&&p.owned.some(x=>x.id==='2-18'))cost=round(cost*.9);let grossCost=cost;let voucher=m===3&&o.nutrition>0&&!o.risk?'food':m===6?'culture':null;if(voucher&&cost>0){let credit=Math.min(cost,p.vouchers?.[voucher]||0);if(credit){p.vouchers[voucher]=round(p.vouchers[voucher]-credit);cost=round(cost-credit)}}if(m===1){if(p.vehicle)throw Error('Ya tienes transporte');change(p,o.name,-acquisitionCost(1,o));p.vehicle={...o};if(o.condition)registerPurchaseTax(p,acquisitionTax(1,o));else vat(p,m,cost);return}if([2,4,5].includes(m)){used(p,o.id);p.owned.push({...o,module:m});if(m===5&&p.owned.filter(x=>x.module===5).some(x=>x.id!==o.id&&(x.id==='5-2'||o.id==='5-2')))throw Error('Cobertura duplicada')}if(m===3){vatFood=o.vat??foodRate(o);used(p,o.id+'w'+week());p.nutrition+=o.nutrition||0;if(o.nutrition>0&&o.group<7&&!p.groups.includes(o.group))p.groups.push(o.group);let w=Math.min(o.well||0,Math.max(0,S.settings.foodWellCap-p.foodWell));p.foodWell+=w;change(p,o.name,-cost,0,w);p.risk+=o.risk||0;vat(p,m,grossCost);return}if([6,10].includes(m)){used(p,m+'w'+week());if(o.health>0)p.exerciseWeek=week()}if(m===7){if(o.kind==='loan'){if(p.debts>0)throw Error('Liquida la deuda pendiente antes de solicitar otro préstamo');used(p,o.id);change(p,o.name,cost);p.debts=round(p.debts+o.repay);return}if(S.day+o.days>28)throw Error('Vencimiento posterior al final');used(p,o.id);change(p,o.name,-cost);p.assets.push({...o,value:cost,due:S.day+o.days});return}if(m===8){if(o.kind==='property'){if(p.assets.some(a=>a.kind==='property')||p.cash-cost<S.settings.propertyReserve||p.debts>0)throw Error('Una propiedad y reserva de 100 €');change(p,o.name,-cost);p.assets.push({...o,debt:o.value-cost,bought:S.day});return}p.marketBudget=p.marketBudget||{};let budget=p.marketBudget[S.day]||(p.marketBudget[S.day]={limit:round(p.cash*S.settings.marketLimit/100),spent:0});if(cost+budget.spent>budget.limit+.001)throw Error('Límite conjunto del 40 % de liquidez');change(p,o.name,-cost);p.assets.push({...o,price:cost,value:cost,bought:S.day});budget.spent=round(budget.spent+cost);return}if(m===9){
   used(p,'event'+week());
   const effect=eventEffects(p,o);
   change(p,o.name,-effect.price,o.health,o.well,true);
@@ -646,11 +731,6 @@ function apply(p,m,o){const benefit=validateAction(p,m,o);if(S.day>28)throw Erro
 }if(m===12){
   const {usage,amount,credit}=benefit;
   used(p,usage);
-  if(benefit.private){
-    change(p,o.name,-amount,o.health,o.well);
-    if(o.privateFor==='12-3'&&o.health>0)p.exerciseWeek=week();
-    return;
-  }
   S.treasury=round(S.treasury-amount);
   p.aid=round(p.aid+amount);
   if(credit){
@@ -682,7 +762,7 @@ function advance(target=S.day+1){
     return;
   }finally{S=current}
   const destination=target===29?'Cerrar la partida':'Avanzar al día '+target;
-  const rows=charges.map(entry=>`<li>Día ${entry.day} · ${esc(entry.name)} · <strong>${eur(-entry.amount)}</strong>
+  const rows=charges.map(entry=>`<li>Día ${entry.day} · ${entry.taxId?'Impuesto · ':''}${esc(entry.name)} · <strong>${eur(-entry.amount)}</strong>
     ${entry.unpaid>0?` · Pendiente por falta de saldo: ${eur(entry.unpaid)}`:''}</li>`).join('');
   open(destination,`<p>Las decisiones pendientes quedan sin realizar.</p>${rows
     ?`<h3>Cobros automáticos previstos</h3><ul>${rows}</ul><p>Los cargos se aplicarán al pulsar Confirmar.</p>`
@@ -699,8 +779,7 @@ function stepDay(){if(S.day>28)return;if(!S.students.length)throw Error('Añade 
 function sellShared(i){act(()=>{let a=P().assets[i];if(!a?.shared||![11,18,25].includes(S.day))throw Error('Venta no disponible');for(let p of S.students){let b=p.assets.find(x=>x.shared===a.shared);if(!b)continue;change(p,'Venta conjunta '+b.name,round(b.value*.9-b.debt),0,0,true);p.realized=round((p.realized||0)-b.value*.1);p.assets=p.assets.filter(x=>x!==b)}})}function sell(i){act(()=>{let p=P(),a=p.assets[i];if(!a)throw Error('Activo inexistente');if(a.kind==='deposit')throw Error('Depósito bloqueado');if(![4,11,18,25].includes(S.day))throw Error('Venta disponible los jueves');if(a.shared)throw Error('La venta compartida requiere liquidación conjunta');let v=a.kind==='property'?round(a.value*.9-a.debt):a.value;change(p,'Venta '+a.name,v,0,0,a.kind==='property');p.assets.splice(i,1);p.realized=round((p.realized||0)+(a.kind==='property'?a.value*.9-a.value:v-a.price))})}
 function edit(m,id){let o=list(m).find(x=>x.id===id)||{...clone(list(m)[0]||defaults[m][0]),id:uid(),name:'',icon:icons[m],price:0,health:0,well:0,disabled:false};let extra=Object.keys(o).filter(k=>!['id','name','icon','price','health','well','disabled'].includes(k));open('Editar opción',field('name','Nombre',o.name)+field('icon','Icono / emoji',o.icon)+field('price','Importe (€)',o.price,'number')+field('health','Salud',o.health,'number')+field('well','Bienestar',o.well,'number')+extra.map(k=>k==='bills'? ["Electricidad","Agua","Calefacción","Internet y teléfono","Higiene","Limpieza"].map((n,i)=>field("bill"+i,n,o.bills[i],"number")).join(''):field(k,({entry:"Entrada inicial",mortgage:"Cuota hipotecaria",ibi:"IBI",maintenance:"Mantenimiento",insurance:"Seguro",tax:"Impuesto",days:"Duración (días)",rate:"Interés (%)",repay:"Importe a devolver",value:"Valor",rent:"Renta",volatility:"Volatilidad",risk:"Riesgos de salud",nutrition:"Valor nutricional",group:"Grupo alimentario",week:"Semana",day:"Día",coverage:"Cobertura",stock:"Existencias",description:"Descripción",kind:"Tipo",repair:"Reparación",vat:"IVA (%)"})[k]||({low:"Ayuda moderada",medical:"Tipo de problema médico",baseId:"Referencia del suceso",image36:"Imagen",bills:"Suministros",requirements:"Requisitos",probability:"Probabilidad",disabled:"No disponible"})[k]||"Parámetro adicional",Array.isArray(o[k])?JSON.stringify(o[k]):o[k],typeof o[k]==='number'?'number':'text')).join('')+`<label><input type="checkbox" name="available" ${!o.disabled?'checked':''}> Disponible en el catálogo</label>`,f=>act(()=>{let x={...o};for(let k of ['name','icon','price','health','well',...extra])x[k]=typeof o[k]==='number'?+f.get(k):k==='bills'?Array.from({length:6},(_,i)=>+f.get("bill"+i)):Array.isArray(o[k])?JSON.parse(f.get(k)):f.get(k);x.disabled=!f.has('available');if(['entry','mortgage','ibi','maintenance','insurance','tax','days','rate','repay','value','rent','volatility','risk'].some(k=>k in x&&(!Number.isFinite(x[k])||x[k]<0))||('days' in x&&(!Number.isInteger(x.days)||x.days<1))||('bills' in x&&(!Array.isArray(x.bills)||x.bills.length!==6||x.bills.some(v=>!Number.isFinite(v)||v<0))))throw Error('Parámetros económicos inválidos');if(m===11&&S.students.length&&x.day!==o.day)throw Error('No cambies fechas fiscales durante una partida');if(m===11&&(!Number.isInteger(x.day)||x.day<0||x.day>28||x.price>100))throw Error('Fecha o tipo fiscal inválido');if(!x.name.trim()||Object.values(x).some(v=>typeof v==='number'&&!Number.isFinite(v))||(m!==9&&x.price<0)||Math.abs(x.health)>10||Math.abs(x.well)>10)throw Error('Valores inválidos');let i=list(m).findIndex(a=>a.id===id);if(i<0)list(m).push(x);else list(m)[i]=x}))}
 function download(name,data,type='application/json'){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function render(){let p=P();if(!p&&S.students.length){selected=S.students[0].id;p=P()}$('student').innerHTML=S.students.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${esc(x.name)}</option>`).join('')||'<option>Sin alumnos</option>';$('cash').textContent='🪙 '+eur(p?.cash);$('health').textContent='❤️ '+(p?.health??'—')+'/10';$('well').textContent='⭐ '+(p?.well??'—')+'/10';$('date').textContent=S.day>28?'Partida finalizada':`Semana ${week()} · Día ${S.day}`;$('nav').innerHTML=[['🏠','Inicio'],...names.map((n,i)=>[icons[i],n]),['📋','Alumnos y evaluación'],['⚙️','Administración']].map(([i,n],j)=>`<button class="${page===j-1?'active':''}" onclick="go(${j-1})">${i} ${n}</button>`).join('');let html='';if(page===-1){let tasks=week()===1?['Salario, vivienda y comida','Transporte','Equipamiento y cultura','Inversiones','Suerte','Ocio','Solidaridad y balance']:['Facturas e impuestos','Supermercado','Cultura','Inversiones','Suerte','Ocio',week()===4?'Solidaridad, IBI y balance final':'Solidaridad y balance'];html=`<div class="panel"><div class="row spread"><h2>📅 Calendario de la partida</h2><button class="primary" onclick="advance()" ${S.day>28?'disabled':''}>Avanzar día →</button></div><div class="calendar">${tasks.map((t,i)=>`<div class="day ${S.day===(week()-1)*7+i+1?'today':''}"><b>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]} ${(week()-1)*7+i+1}</b><p>${t}</p></div>`).join('')}</div></div><div class="grid"><div class="panel"><h3>🏛️ Hacienda pública</h3><div class="big">${eur(S.treasury)}</div></div><div class="panel"><h3>📊 ${S.day>28?'Nota final':'Nota provisional'}</h3><div class="big">${p?(S.day>28&&p.marks.length?round(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)):'—'}/10</div></div></div>${p?`<div class="panel"><h3>Mi situación</h3>Patrimonio ${eur(val(p))} · Deuda ${eur(p.debts)} · Bonos: ${eur(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0))} · Nutrición ${p.nutrition} · Riesgo ${p.risk}<p>${esc(p.home?.name||'Sin vivienda')} · ${esc(p.vehicle?.name||'Sin transporte')}</p></div>`:''}<div class="panel"><button onclick="addStudent()">＋ Añadir alumno</button> <button onclick="go(14)">Ver todos los alumnos</button></div>`}else if(page===14){html=`<div class="panel"><div class="row spread"><h2>Alumnos y evaluación</h2><button onclick="addStudent()">＋ Alumno</button></div><div class="scroll"><table><tr><th>Alias</th><th>Saldo</th><th>Salud</th><th>Bienestar</th><th>Patrimonio</th><th>Nota</th><th></th></tr>${S.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${eur(x.cash)}</td><td>${x.health}</td><td>${x.well}</td><td>${eur(val(x))}</td><td>${x.marks.length?round(x.marks.reduce((a,b)=>a+b,0)/x.marks.length):grade(x)}</td><td><button onclick="adjust('${x.id}')">Editar</button> <button onclick="removeP('${x.id}')">×</button></td></tr>`).join('')}</table></div></div>`}else if(page===15){html=`<div class="panel"><h2>Administración</h2><p>Los catálogos se editan desde cada apartado. Los contratos ya adquiridos conservan sus condiciones.</p><div class="row"><button onclick="backup()">Exportar copia JSON</button><button onclick="$('import').click()">Importar copia</button><button onclick="undoLast()">Deshacer</button><button onclick="csv()">Exportar notas CSV</button></div><p class="muted">La versión nueva usa una ruta independiente en Firebase. La partida antigua no se sobrescribe.</p></div>`}else{html=`<div class="panel row spread"><h2>${icons[page]} ${names[page]}</h2>${page===9?'':`<button onclick="edit(${page})">＋ Añadir opción</button>`}</div>`;if(page===9)html+=`<div class="panel"><p>Introduce el resultado de Genially. Si sale una enfermedad, la gravedad se calcula para el alumno seleccionado.</p><button class="primary" onclick="registerGeniallyEvent()">Registrar resultado de Genially</button></div>${eventCatalogOnPage()}`;if(page===11||page===12)html+=publicBudgetSummary(p);if(page===13&&p)html+=`<div class="panel">Donado: ${eur(p.donated)}</div>`;if([7,8].includes(page)&&p)html+=`<div class="panel"><h3>Mis activos</h3>${p.assets.map((a,i)=>`<p>${esc(a.name)} · ${eur(a.value)} ${a.due?'· Vence día '+a.due:`<button onclick="${a.shared?'sellShared':'sell'}(${i})">Vender</button>`}</p>`).join('')||'Sin activos'}</div>`;if(page!==9)html+=`<div class="grid">${visibleCatalog(page).map(o=>`<div class="tile"><div class="row spread"><span style="font-size:30px">${esc(o.icon)}</span><button onclick="edit(${page},'${o.id}')">⚙️</button></div><h3>${esc(catalogTitle(page,o))}</h3><b class="money">${page===11?o.day?'Día '+o.day:o.price+' %':eur(o.price)}</b>${page===12?`<small><strong>${publicOptionType(o)}</strong></small>
-      <small>${esc((o.kind==='aid'?'Ayuda máxima. ':o.kind==='private'||healthcareIds.has(o.id)?'':'Coste para el Tesoro. ')+publicUseLabel(p,o))}</small>`:''}<span>❤️ ${o.health||0} · ⭐ ${o.well||0}${o.nutrition!==undefined?' · Nutrición '+o.nutrition:''}${o.risk?' · Riesgo '+o.risk:''}</span>${o.week?' <small>Semana '+o.week+'</small>':''}${o.kind==='deposit'?`<small>${o.days} días · ${o.rate}%</small>`:''}${page===9?'':`<button ${!canAction(p,page,o)?'disabled':''} onclick="purchase(${page},'${o.id}')">${o.disabled?'Desactivado':page===12?(o.kind==='private'?'Contratar':healthcareIds.has(o.id)?'Elegir atención':'Conceder'):page===13?'Donar':'Elegir'}</button>`}${page===8&&o.kind==='property'&&canAction(p,page,o)?`<button onclick="sharedBuy('${o.id}')">Compra compartida</button>`:''}<button onclick="deleteOption(${page},'${o.id}')">Eliminar opción</button></div>`).join('')}</div>`;}if(p&&page===-1)html+=`<div class="panel"><h3>Últimos movimientos</h3>${p.history.slice(-8).reverse().map(x=>`<div class="row spread"><span>Día ${x.day} · ${esc(x.name)}</span><b>${eur(x.amount)}</b></div>`).join('')}</div>`;$('content').innerHTML=html}
+function render(){let p=P();if(!p&&S.students.length){selected=S.students[0].id;p=P()}$('student').innerHTML=S.students.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${esc(x.name)}</option>`).join('')||'<option>Sin alumnos</option>';$('cash').textContent='🪙 '+eur(p?.cash);$('health').textContent='❤️ '+(p?.health??'—')+'/10';$('well').textContent='⭐ '+(p?.well??'—')+'/10';$('date').textContent=S.day>28?'Partida finalizada':`Semana ${week()} · Día ${S.day}`;$('nav').innerHTML=[['🏠','Inicio'],...names.map((n,i)=>[icons[i],n]),['📋','Alumnos y evaluación'],['⚙️','Administración']].map(([i,n],j)=>`<button class="${page===j-1?'active':''}" onclick="go(${j-1})">${i} ${n}</button>`).join('');let html='';if(page===-1){let tasks=week()===1?['Salario, vivienda y comida','Transporte','Equipamiento y cultura','Inversiones','Suerte','Ocio','Solidaridad y balance']:['Facturas e impuestos','Supermercado','Cultura','Inversiones','Suerte','Ocio',week()===4?'Solidaridad, IBI y balance final':'Solidaridad y balance'];html=`<div class="panel"><div class="row spread"><h2>📅 Calendario de la partida</h2><button class="primary" onclick="advance()" ${S.day>28?'disabled':''}>Avanzar día →</button></div><div class="calendar">${tasks.map((t,i)=>`<div class="day ${S.day===(week()-1)*7+i+1?'today':''}"><b>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]} ${(week()-1)*7+i+1}</b><p>${t}</p></div>`).join('')}</div></div><div class="grid"><div class="panel"><h3>🏛️ Hacienda pública</h3><div class="big">${eur(S.treasury)}</div></div><div class="panel"><h3>📊 ${S.day>28?'Nota final':'Nota provisional'}</h3><div class="big">${p?(S.day>28&&p.marks.length?round(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)):'—'}/10</div></div></div>${p?`<div class="panel"><h3>Mi situación</h3>Patrimonio ${eur(val(p))} · Deuda ${eur(p.debts)} · Bonos: ${eur(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0))} · Nutrición ${p.nutrition} · Riesgo ${p.risk}<p>${esc(p.home?.name||'Sin vivienda')} · ${esc(p.vehicle?.name||'Sin transporte')}</p></div>`:''}<div class="panel"><button onclick="addStudent()">＋ Añadir alumno</button> <button onclick="go(14)">Ver todos los alumnos</button></div>`}else if(page===14){html=`<div class="panel"><div class="row spread"><h2>Alumnos y evaluación</h2><button onclick="addStudent()">＋ Alumno</button></div><div class="scroll"><table><tr><th>Alias</th><th>Saldo</th><th>Salud</th><th>Bienestar</th><th>Patrimonio</th><th>Nota</th><th></th></tr>${S.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${eur(x.cash)}</td><td>${x.health}</td><td>${x.well}</td><td>${eur(val(x))}</td><td>${x.marks.length?round(x.marks.reduce((a,b)=>a+b,0)/x.marks.length):grade(x)}</td><td><button onclick="adjust('${x.id}')">Editar</button> <button onclick="removeP('${x.id}')">×</button></td></tr>`).join('')}</table></div></div>`}else if(page===15){html=`<div class="panel"><h2>Administración</h2><p>Los catálogos se editan desde cada apartado. Los contratos ya adquiridos conservan sus condiciones.</p><div class="row"><button onclick="backup()">Exportar copia JSON</button><button onclick="$('import').click()">Importar copia</button><button onclick="undoLast()">Deshacer</button><button onclick="csv()">Exportar notas CSV</button></div><p class="muted">La versión nueva usa una ruta independiente en Firebase. La partida antigua no se sobrescribe.</p></div>`}else{html=`<div class="panel row spread"><h2>${icons[page]} ${names[page]}</h2>${page===9?'':`<button onclick="edit(${page})">＋ Añadir opción</button>`}</div>`;if(page===9)html+=`<div class="panel"><p>Introduce el resultado de Genially. Si sale una enfermedad, la gravedad se calcula para el alumno seleccionado.</p><button class="primary" onclick="registerGeniallyEvent()">Registrar resultado de Genially</button></div>${eventCatalogOnPage()}`;if(page===11||page===12)html+=publicBudgetSummary(p);if(page===13&&p)html+=`<div class="panel">Donado: ${eur(p.donated)}</div>`;if([7,8].includes(page)&&p)html+=`<div class="panel"><h3>Mis activos</h3>${p.assets.map((a,i)=>`<p>${esc(a.name)} · ${eur(a.value)} ${a.due?'· Vence día '+a.due:`<button onclick="${a.shared?'sellShared':'sell'}(${i})">Vender</button>`}</p>`).join('')||'Sin activos'}</div>`;if(page!==9)html+=`<div class="grid">${visibleCatalog(page).map(o=>`<div class="tile"><div class="row spread"><span style="font-size:30px">${esc(o.icon)}</span><button onclick="edit(${page},'${o.id}')">⚙️</button></div><h3>${esc(catalogTitle(page,o))}</h3><b class="money">${page===11?o.day?'Día '+o.day:o.price+' %':eur(o.price)}</b>${page===12?publicCardCosts(p,o):o.kind==='private'?'<small>Servicio privado · paga el alumno</small>':''}<span>❤️ ${o.health||0} · ⭐ ${o.well||0}${o.nutrition!==undefined?' · Nutrición '+o.nutrition:''}${o.risk?' · Riesgo '+o.risk:''}</span>${o.week?' <small>Semana '+o.week+'</small>':''}${o.kind==='deposit'?`<small>${o.days} días · ${o.rate}%</small>`:''}${page===9?'':`<button ${!canAction(p,page,o)?'disabled':''} onclick="purchase(${page},'${o.id}')">${o.disabled?'Desactivado':page===12?(o.kind==='private'?'Contratar':healthcareIds.has(o.id)?'Elegir atención':'Conceder'):page===13?'Donar':'Elegir'}</button>`}${page===8&&o.kind==='property'&&canAction(p,page,o)?`<button onclick="sharedBuy('${o.id}')">Compra compartida</button>`:''}<button onclick="deleteOption(${page},'${o.id}')">Eliminar opción</button></div>`).join('')}</div>`;}if(p&&page===-1)html+=`<div class="panel"><h3>Últimos movimientos</h3>${p.history.slice(-8).reverse().map(x=>`<div class="row spread"><span>Día ${x.day} · ${esc(x.name)}</span><b>${eur(x.amount)}</b></div>`).join('')}</div>`;$('content').innerHTML=html}
 function go(n){page=n;render()}function deleteOption(m,id){if(confirm('¿Eliminar del catálogo? Los contratos existentes se conservan.'))act(()=>{let o=list(m).find(x=>x.id===id);if(!o)return;if(m===11||S.students.some(p=>p.owned.some(a=>a.id===id)||p.assets.some(a=>a.id===id)||p.home?.id===id||p.vehicle?.id===id))o.disabled=true;else S.catalog[m]=list(m).filter(x=>x.id!==id)})}function removeP(id){if(confirm('¿Eliminar alumno?'))act(()=>{if(S.students.find(x=>x.id===id)?.assets.some(a=>a.shared))throw Error('Liquida primero la propiedad compartida');if(S.students.some(p=>p.assets.some(a=>a.kind==='peer'&&(p.id===id||a.borrower===id))))throw Error('Liquida antes los préstamos entre compañeros');
 if(reserved393(id)>0)throw Error('Retira antes la oferta de subasta');
 S.students=S.students.filter(x=>x.id!==id)})}function adjust(id){let p=S.students.find(x=>x.id===id);open('Editar alumno',field('name','Alias',p.name)+field('cash','Saldo',p.cash,'number')+field('health','Salud',p.health,'number')+field('well','Bienestar',p.well,'number'),f=>act(()=>{p.name=f.get('name').trim();if(S.students.some(x=>x.id!==p.id&&x.name.toLowerCase()===p.name.toLowerCase()))throw Error('Alias repetido');if(!p.name)throw Error('Alias obligatorio');if(!Number.isFinite(+f.get('cash')))throw Error('Saldo inválido');p.cash=round(Math.max(0,+f.get('cash')));p.health=cap(+f.get('health'));p.well=cap(+f.get('well'));note(p,'Ajuste del profesor')}))}function settings(){open('Parámetros',Object.entries(S.settings).map(([k,v])=>field(k,settingLabel39(k),v,'number')).join(''),f=>act(()=>{let x=Object.fromEntries([...f].map(([k,v])=>[k,+v]));if(Object.entries(x).some(([k,v])=>/^(irpf|wealthRate|financeRate)/.test(k)&&v>100)||x.economyWeight+x.healthWeight+x.wellWeight!==100||x.wealthTarget<=0||x.wealthTarget>100||x.routine>10||[x.materialCap,x.foodWellCap,x.crossThreshold].some(v=>v>10)||[x.marketLimit,x.vehicleDepreciation,x.mortgagePrincipal,x.insuranceCoverage].some(v=>v>100)||x.inheritance>100||Object.values(x).some(v=>!Number.isFinite(v)||v<0))throw Error('Revisa los valores y pesos');S.settings=x}))}function backup(){download('sobreviviendo-copia.json',JSON.stringify(S,null,2))}function csv(){download('notas.csv','Alias;Saldo;Salud;Bienestar;Nota\n'+S.students.map(p=>[p.name.replace(/^\s*[=+@-]/,"'$&").replace(/[;\r\n]/g,' '),p.cash,p.health,p.well,p.marks.length?round(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)].join(';')).join('\n'),'text/csv')}async function undoLast(){if(!undo.length||busy)return;let x=undo[undo.length-1];let ok=await act(()=>{S=clone(x)},false);if(ok)undo.pop()}$('import').onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(x.version!==2||!Array.isArray(x.students)||!Array.isArray(x.catalog)||x.catalog.length!==14)throw Error('Copia incompatible');if(!Number.isInteger(x.day)||x.day<1||x.day>29||!Number.isFinite(x.treasury)||x.treasury<0||!Number.isFinite(x.fund)||x.fund<0||!x.settings||!Array.isArray(x.log)||x.catalog.some(c=>!Array.isArray(c)||c.some(o=>!o||typeof o.id!=='string'||!/^[a-zA-Z0-9_-]+$/.test(o.id)||!Number.isFinite(o.price)))||x.students.some(p=>!p||typeof p.id!=='string'||!/^[a-zA-Z0-9_-]+$/.test(p.id)||!salaries.includes(p.salary)||!Number.isFinite(p.cash)||p.cash<0||!Number.isFinite(p.debts)||p.debts<0||['assets','owned','used','marks','groups','history'].some(k=>!Array.isArray(p[k]))))throw Error('Copia con datos inválidos');if(confirm('¿Reemplazar partida actual?'))act(()=>S=upgrade(x))}catch(e){alert(e.message)}e.target.value=''};$('student').onchange=e=>{selected=e.target.value;render()};function upgrade(x){upgradeCatalog(x.catalog);x.settings={...fresh().settings,...x.settings};if(!x.upgrade25){for(let m of [9,11])for(let o of defaults[m])if((o.medical||['11-9','11-10'].includes(o.id))&&!x.catalog[m].some(a=>a.id===o.id))x.catalog[m].push(clone(o));x.upgrade25=true}return x}function start(){ S=upgrade(S);$('auth').hidden=true;$('app').hidden=false;render()}$('demo').onclick=()=>{mode='local';try{S=JSON.parse(localStorage.getItem('sobreviviendo-v2-demo'))||fresh()}catch{S=fresh()}start();$('status').textContent='Prueba local'};$('exit').onclick=async()=>{if(busy)return;if(mode==='cloud')await window.logoutCloud();location.reload()};
