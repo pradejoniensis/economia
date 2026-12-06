@@ -779,16 +779,66 @@ const equipmentEnergy={ '2-0':5,'2-1':5,'2-2':5,'2-3':2,'2-4':3,'2-5':15,'2-8':3
 function housingBand(home){return home?.housingBand??Number(home?.id?.split('-')[1]||0)}
 function homeMaintenance(home){return [0,15,25,30,45,75][housingBand(home)]||0}
 function energyBill(p,cost){let a=Math.min(cost,p.vouchers?.energy||0);if(a)p.vouchers.energy=round(p.vouchers.energy-a);return round(cost-a)}function closeWeek(p){let n=p.groups.length<4?Math.min(9,p.nutrition):p.nutrition;let h=n<=3?-3:n<=6?-2:n<=9?-1:n>=15?1:0;h-=p.risk>=7?3:p.risk>=5?2:p.risk>=3?1:0;let material=Math.min(S.settings.materialCap,(p.home?.well||0)+(p.vehicle?.well||0)+Math.min(2,p.owned.filter(x=>x.module===4).length));p.health=cap(p.health+h+(p.vehicle?.health||0));p.well=cap(p.well-S.settings.routine+material);let lowH=p.health<=S.settings.crossThreshold,lowW=p.well<=S.settings.crossThreshold;p.health=cap(p.health-(lowW?1:0));p.well=cap(p.well-(lowH?1:0));p.lowWeeks=(p.well<=3?(p.lowWeeks||0)+1:0);p.marks.push(grade(p));p.nutrition=0;p.risk=0;p.groups=[];p.foodWell=0;note(p,'Balance semanal')}
+function upcomingMaturities(target){
+  const closing=target===29;
+  const day=closing?28:target;
+  return S.students.flatMap(student=>{
+    const entries=[];
+    if(day===28&&student.debts>0){
+      const taxes=Math.min(student.debts,student.taxDebt||0);
+      if(student.debts>taxes)entries.push(`Cierre del día 28 · ${esc(student.name)} · préstamo bancario o deuda pendiente: ${eur(student.debts-taxes)}. Se liquida al cerrar la partida.`);
+    }
+    for(const asset of student.assets){
+      if(asset.kind==='deposit'&&asset.due===target){
+        entries.push(`Día ${day} · ${esc(student.name)} · vence ${esc(asset.name)}. Abono: ${eur(round(asset.price+round(asset.price*asset.rate/100)))}.`);
+      }
+      if(asset.kind==='peer'&&asset.peerDue===target){
+        const borrower=S.students.find(person=>person.id===asset.borrower);
+        if(borrower)entries.push(`Día ${day} · ${esc(borrower.name)} · vence el préstamo de ${esc(student.name)}. Pendiente: ${eur(asset.value)}.`);
+      }
+    }
+    return entries;
+  });
+}
+function investmentResults(){
+  const student=P(), day=S.day;
+  if(!student||!savingsDays.includes(day))return;
+  const holdings=student.assets.filter(asset=>['property','market'].includes(asset.kind)&&(asset.bought??0)<day&&asset.resultDay!==day);
+  if(!holdings.length)return;
+  const snapshot=JSON.stringify(holdings);
+  open('Registrar resultado de Genially',`<p>${esc(student.name)} · Día ${day}. Escribe en euros lo ganado (+) o perdido (−). Usa 0 si no hubo cambio y deja en blanco las inversiones que aún no hayas comprobado.</p>
+    ${holdings.map((asset,index)=>`<label>${esc(asset.name)} · ${asset.kind==='market'?'Valor actual '+eur(asset.value):'Resultado neto del inmueble, incluida la cuota y los gastos'}${asset.shared?' · introduce solo la parte de este alumno':''}<input name="result${index}" type="number" step="0.01"></label>`).join('')}`,form=>act(()=>{
+    if(S.day!==day||P()!==student||holdings.some(asset=>!student.assets.includes(asset))||JSON.stringify(holdings)!==snapshot)throw Error('La cartera cambió. Vuelve a abrir el registro.');
+    holdings.forEach((asset,index)=>{
+      const raw=form.get('result'+index);
+      if(raw===null||String(raw).trim()==='')return;
+      const amount=round(Number(raw));
+      if(!Number.isFinite(amount)||(asset.kind==='market'&&asset.value+amount<0))throw Error('Importe inválido para '+asset.name);
+      if(asset.kind==='market'){
+        asset.value=round(asset.value+amount);
+        note(student,'Genially · '+asset.name+' · variación de valor '+eur(amount));
+      }else{
+        change(student,'Genially · '+asset.name,amount,0,0,true);
+        asset.debt=Math.max(0,round(asset.debt-(asset.shared&&asset.shareUnits?propertyAmort393(asset):round(asset.mortgage*S.settings.mortgagePrincipal/100))));
+      }
+      asset.resultDay=day;
+    });
+  }));
+}
 function advance(target=S.day+1){
   if(busy||!Number.isInteger(target)||target<=S.day||target>29)return;
   if(mode==='cloud'&&!connected)return alert('Sin conexión: operación bloqueada');
   const current=S;
   const baseline=JSON.stringify(current);
   let draft,charges;
+  const maturities=[];
   try{
     draft=JSON.parse(baseline);
     S=draft;
-    while(S.day<target)stepDay();
+    while(S.day<target){
+      maturities.push(...upcomingMaturities(S.day+1));
+      stepDay();
+    }
     charges=S.log.slice(current.log.length).filter(entry=>entry.amount<0);
   }catch(error){
     alert(error.message);
@@ -797,7 +847,7 @@ function advance(target=S.day+1){
   const destination=target===29?'Cerrar la partida':'Avanzar al día '+target;
   const rows=charges.map(entry=>`<li>Día ${entry.day} · ${entry.taxId?'Impuesto · ':''}${esc(entry.name)} · <strong>${eur(-entry.amount)}</strong>
     ${entry.unpaid>0?` · Pendiente por falta de saldo: ${eur(entry.unpaid)}`:''}</li>`).join('');
-  open(destination,`<p>Las decisiones pendientes quedan sin realizar.</p>${rows
+  open(destination,`<p>Las decisiones pendientes quedan sin realizar.</p>${maturities.length?`<h3>Vencimientos previstos</h3><ul>${maturities.map(item=>`<li>${item}</li>`).join('')}</ul>`:''}${rows
     ?`<h3>Cobros automáticos previstos</h3><ul>${rows}</ul><p>Los cargos se aplicarán al pulsar Confirmar.</p>`
     :'<p>Sin cobros automáticos en este avance.</p>'}`,async ()=>{
     const saved=await act(()=>{
@@ -808,7 +858,7 @@ function advance(target=S.day+1){
     return saved;
   });
 }
-function stepDay(){if(S.day>28)return;if(!S.students.length)throw Error('Añade al menos un alumno');if(S.day%7===0){for(let p of S.students){if(S.day===28){let unused=round(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0));S.treasury=round(S.treasury+unused);p.aid=round(p.aid-unused);p.vouchers={};scheduledTaxes(p,28);for(let a of p.assets.filter(a=>a.kind==='property'))change(p,'Mantenimiento inmueble',-a.maintenance,0,0,true);if(p.vehicle)p.vehicle.price=round(p.vehicle.price*(1-S.settings.vehicleDepreciation/100));let pay=round(Math.min(p.cash,p.debts));let taxPaid=Math.min(pay,p.taxDebt||0);p.taxDebt=round((p.taxDebt||0)-taxPaid);p.tax=round(p.tax+taxPaid);S.treasury=round(S.treasury+taxPaid);p.cash=round(p.cash-pay);p.debts=round(p.debts-pay);note(p,'Pago de deuda',-pay)}closeWeek(p)}}S.day++;let d=S.day;let market={};S.quotes=S.quotes||{};S.quoteHistory=S.quoteHistory||{};for(let o of list(8).filter(o=>o.kind==='market')){let key=['8-11','8-12'].includes(o.id)?'gold':['8-13','8-14'].includes(o.id)?'silver':o.id;let q=S.quotes[o.id]??o.price;if([11,18,25].includes(d)){if(!(key in market))market[key]=key==='gold'?[-2,-1,1,2,3,4][Math.floor(Math.random()*6)]/100:key==='silver'?[-5,-3,-1,2,4,6][Math.floor(Math.random()*6)]/100:(Math.floor(Math.random()*6)-Math.floor(Math.random()*6))*o.volatility/100;q=round(q*(1+market[key]));}S.quotes[o.id]=q;let h=S.quoteHistory[o.id]||(S.quoteHistory[o.id]=[]);if(!h.length||[11,18,25].includes(d))h.push({day:d,value:q});}for(let p of S.students){for(let a of [...p.assets]){if(a.due===d){let profit=round(a.price*a.rate/100);change(p,'Vencimiento '+a.name,a.price+profit);p.realized=round((p.realized||0)+profit);p.assets=p.assets.filter(x=>x!==a)}}if([11,18,25].includes(d)){for(let a of p.assets){if(a.kind==='market'){let key=['8-11','8-12'].includes(a.id)?'gold':['8-13','8-14'].includes(a.id)?'silver':a.id;if(!(key in market))market[key]=key==='gold'?[-2,-1,1,2,3,4][Math.floor(Math.random()*6)]/100:key==='silver'?[-5,-3,-1,2,4,6][Math.floor(Math.random()*6)]/100:(Math.floor(Math.random()*6)-Math.floor(Math.random()*6))*a.volatility/100;a.value=round(a.value*(1+market[key]))}if(a.kind==='property'){let key='property:'+ (a.shared||p.id);let roll=market[key]||(market[key]=1+Math.floor(Math.random()*6));change(p,'Renta y cuota '+a.name,(roll===1?0:a.rent)-a.mortgage-(roll===2?(a.repair??({ '8-15':20,'8-16':50,'8-17':75,'8-18':100}[a.id]||a.rent)):0),0,0,true);a.debt=Math.max(0,round(a.debt-(a.shared&&a.shareUnits?propertyAmort393(a):round(a.mortgage*S.settings.mortgagePrincipal/100))))}}}if(d===8){change(p,'Luz y agua',-energyBill(p,((p.home?.bills?.[0]||0)+(p.home?.bills?.[1]||0)+p.owned.filter(x=>x.module===2).reduce((a,x)=>a+(equipmentEnergy[x.id]||0),0))),0,0,true);}if(d===15){change(p,'Calefacción e internet',-energyBill(p,(p.home?.bills?.[2]||0)+(p.home?.bills?.[3]??20)),0,0,true);}if(d===22){change(p,'Higiene, limpieza y transporte',-((p.home?.bills?.[4]??10)+(p.home?.bills?.[5]||0)+(p.vehicle?.id==='1-1'?0:p.vehicle?.maintenance||0)),0,0,true);if(p.home?.buy)change(p,'Comunidad y mantenimiento',-homeMaintenance(p.home),0,0,true);}if(d<28)scheduledTaxes(p,d)}}
+function stepDay(){if(S.day>28)return;if(!S.students.length)throw Error('Añade al menos un alumno');if(S.day%7===0){for(let p of S.students){if(S.day===28){let unused=round(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0));S.treasury=round(S.treasury+unused);p.aid=round(p.aid-unused);p.vouchers={};scheduledTaxes(p,28);for(let a of p.assets.filter(a=>a.kind==='property'))change(p,'Mantenimiento inmueble',-a.maintenance,0,0,true);if(p.vehicle)p.vehicle.price=round(p.vehicle.price*(1-S.settings.vehicleDepreciation/100));let pay=round(Math.min(p.cash,p.debts));let taxPaid=Math.min(pay,p.taxDebt||0);p.taxDebt=round((p.taxDebt||0)-taxPaid);p.tax=round(p.tax+taxPaid);S.treasury=round(S.treasury+taxPaid);p.cash=round(p.cash-pay);p.debts=round(p.debts-pay);note(p,'Pago de deuda',-pay)}closeWeek(p)}}S.day++;let d=S.day;for(let p of S.students){for(let a of [...p.assets]){if(a.due===d){let profit=round(a.price*a.rate/100);change(p,'Vencimiento '+a.name,a.price+profit);p.realized=round((p.realized||0)+profit);p.assets=p.assets.filter(x=>x!==a)}}if(d===8){change(p,'Luz y agua',-energyBill(p,((p.home?.bills?.[0]||0)+(p.home?.bills?.[1]||0)+p.owned.filter(x=>x.module===2).reduce((a,x)=>a+(equipmentEnergy[x.id]||0),0))),0,0,true);}if(d===15){change(p,'Calefacción e internet',-energyBill(p,(p.home?.bills?.[2]||0)+(p.home?.bills?.[3]??20)),0,0,true);}if(d===22){change(p,'Higiene, limpieza y transporte',-((p.home?.bills?.[4]??10)+(p.home?.bills?.[5]||0)+(p.vehicle?.id==='1-1'?0:p.vehicle?.maintenance||0)),0,0,true);if(p.home?.buy)change(p,'Comunidad y mantenimiento',-homeMaintenance(p.home),0,0,true);}if(d<28)scheduledTaxes(p,d)}}
 function sellShared(i){act(()=>{let a=P().assets[i];if(!a?.shared||![11,18,25].includes(S.day))throw Error('Venta no disponible');for(let p of S.students){let b=p.assets.find(x=>x.shared===a.shared);if(!b)continue;change(p,'Venta conjunta '+b.name,round(b.value*.9-b.debt),0,0,true);p.realized=round((p.realized||0)-b.value*.1);p.assets=p.assets.filter(x=>x!==b)}})}function sell(i){act(()=>{let p=P(),a=p.assets[i];if(!a)throw Error('Activo inexistente');if(a.kind==='deposit')throw Error('Depósito bloqueado');if(![4,11,18,25].includes(S.day))throw Error('Venta disponible los jueves');if(a.shared)throw Error('La venta compartida requiere liquidación conjunta');let v=a.kind==='property'?round(a.value*.9-a.debt):a.value;change(p,'Venta '+a.name,v,0,0,a.kind==='property');p.assets.splice(i,1);p.realized=round((p.realized||0)+(a.kind==='property'?a.value*.9-a.value:v-a.price))})}
 function edit(m,id){let o=list(m).find(x=>x.id===id)||{...clone(list(m)[0]||defaults[m][0]),id:uid(),name:'',icon:icons[m],price:0,health:0,well:0,disabled:false};let extra=Object.keys(o).filter(k=>!['id','name','icon','price','health','well','disabled'].includes(k));open('Editar opción',field('name','Nombre',o.name)+field('icon','Icono / emoji',o.icon)+field('price','Importe (€)',o.price,'number')+field('health','Salud',o.health,'number')+field('well','Bienestar',o.well,'number')+extra.map(k=>k==='bills'? ["Electricidad","Agua","Calefacción","Internet y teléfono","Higiene","Limpieza"].map((n,i)=>field("bill"+i,n,o.bills[i],"number")).join(''):field(k,({entry:"Entrada inicial",mortgage:"Cuota hipotecaria",ibi:"IBI",maintenance:"Mantenimiento",insurance:"Seguro",tax:"Impuesto",days:"Duración (días)",rate:"Interés (%)",repay:"Importe a devolver",value:"Valor",rent:"Renta",volatility:"Volatilidad",risk:"Riesgos de salud",nutrition:"Valor nutricional",group:"Grupo alimentario",week:"Semana",day:"Día",coverage:"Cobertura",stock:"Existencias",description:"Descripción",kind:"Tipo",repair:"Reparación",vat:"IVA (%)"})[k]||({low:"Ayuda moderada",medical:"Tipo de problema médico",baseId:"Referencia del suceso",image36:"Imagen",bills:"Suministros",requirements:"Requisitos",probability:"Probabilidad",disabled:"No disponible"})[k]||"Parámetro adicional",Array.isArray(o[k])?JSON.stringify(o[k]):o[k],typeof o[k]==='number'?'number':'text')).join('')+`<label><input type="checkbox" name="available" ${!o.disabled?'checked':''}> Disponible en el catálogo</label>`,f=>act(()=>{let x={...o};for(let k of ['name','icon','price','health','well',...extra])x[k]=typeof o[k]==='number'?+f.get(k):k==='bills'?Array.from({length:6},(_,i)=>+f.get("bill"+i)):Array.isArray(o[k])?JSON.parse(f.get(k)):f.get(k);x.disabled=!f.has('available');if(['entry','mortgage','ibi','maintenance','insurance','tax','days','rate','repay','value','rent','volatility','risk'].some(k=>k in x&&(!Number.isFinite(x[k])||x[k]<0))||('days' in x&&(!Number.isInteger(x.days)||x.days<1))||('bills' in x&&(!Array.isArray(x.bills)||x.bills.length!==6||x.bills.some(v=>!Number.isFinite(v)||v<0))))throw Error('Parámetros económicos inválidos');if(m===11&&S.students.length&&x.day!==o.day)throw Error('No cambies fechas fiscales durante una partida');if(m===11&&(!Number.isInteger(x.day)||x.day<0||x.day>28||x.price>100))throw Error('Fecha o tipo fiscal inválido');if(!x.name.trim()||Object.values(x).some(v=>typeof v==='number'&&!Number.isFinite(v))||(m!==9&&x.price<0)||Math.abs(x.health)>10||Math.abs(x.well)>10)throw Error('Valores inválidos');let i=list(m).findIndex(a=>a.id===id);if(i<0)list(m).push(x);else list(m)[i]=x}))}
 function download(name,data,type='application/json'){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
@@ -1037,7 +1087,7 @@ start=function(){
   `);
 };
 
-const render35=render;render=function(){render35();if(page===-1&&S.day===28)$('content').insertAdjacentHTML('afterbegin','<div class="panel"><button onclick="advance(29)">Cerrar partida y calcular nota final</button></div>')};
+const render35=render;render=function(){render35();if(page===8&&savingsDays.includes(S.day)&&P()?.assets.some(a=>['market','property'].includes(a.kind)&&(a.bought??0)<S.day&&a.resultDay!==S.day))$('content').insertAdjacentHTML('afterbegin','<div class="panel"><button class="primary" onclick="investmentResults()">Registrar resultado de Genially</button></div>');if(page===-1&&S.day===28)$('content').insertAdjacentHTML('afterbegin','<div class="panel"><button onclick="advance(29)">Cerrar partida y calcular nota final</button></div>')};
 // 3.6: extensiones de interfaz y operaciones verificables.
 const scarce36={'8-11':3,'8-12':1,'8-13':3,'8-14':1,'8-15':2,'8-16':1,'8-17':1,'8-18':1};
 function stock36(o){return o.stock??scarce36[o.id]??Infinity}
