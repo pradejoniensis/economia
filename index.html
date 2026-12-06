@@ -1576,11 +1576,11 @@ function sectionLabel(id){
   const former=(id===4&&saved==='Suscripciones')||(id===11&&saved==='Hacienda e impuestos')||(id===13&&saved==='Solidaridad y cooperación');
   return former?labels33[id]:saved||labels33[id];
 }
-const tasks33=['Salario, IRPF, vivienda y comida','Transporte y seguros','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Luz, agua y basuras','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Calefacción, internet e IVTM','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Higiene, limpieza y patrimonio','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad, IBI y cierre'].map((task,index)=>{
+const tasks33=['IRPF, vivienda y supermercado','Transporte y seguros','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Luz, agua y basuras','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Calefacción, internet e IVTM','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Higiene, limpieza y patrimonio','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','IBI, solidaridad y cierre'].map((task,index)=>{
   const day=index+1;
   const vouchers=[['12-8','Bono alimentario'],['12-10','Bono transporte'],
-    ['12-11','Bono cultural'],['12-9','Bono energético automático']];
-  return [task,...vouchers.filter(([id])=>publicDates[id].includes(day)).map(([,label])=>label)].join(' · ');
+    ['12-11','Bono cultural'],['12-9','Bono energético']];
+  return [task,...vouchers.filter(([id])=>publicDates[id].includes(day)).map(([,label])=>label)].join(day===1||day===7?'. ':' · ');
 });
 function calendar33(){
   const viewed=viewedDay!==null&&viewedDay<S.day?viewedDay:null;
@@ -1809,7 +1809,79 @@ function icon36(src){return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(src|
 custom33=function(){open('Personalización',order33.map((i,j)=>field('n'+i,labels33[i],sectionLabel(i))+field('pos'+i,'Posición',sectionOrder36().indexOf(i)+1,'number')+`<label>Icono de ${esc(labels33[i])}<input type="file" name="img${i}" accept="image/png,image/jpeg,image/webp"></label><label><input type="checkbox" name="reset${i}"> Restaurar icono</label>`).join(''),async f=>{try{let imgs={...S.images36};for(let i of order33){if(f.has('reset'+i))delete imgs[i];let file=f.get('img'+i);if(file?.size)imgs[i]=await image36(file)}let order=[...order33].sort((a,b)=>+f.get('pos'+a)-+f.get('pos'+b));await act(()=>{S.custom=Object.fromEntries(order33.map(i=>[i,f.get('n'+i)]));S.images36=imgs;S.order36=order})}catch(e){alert(e.message)}})};
 function productImage36(m,id){open('Imagen del producto','<label>Imagen PNG, JPG o WebP<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><label><input type="checkbox" name="reset"> Restaurar icono</label>',async f=>{try{let src=f.has('reset')?'':await image36(f.get('image'));await act(()=>{let o=list(m).find(x=>x.id===id);if(!o)throw Error('Producto no disponible');o.image36=src})}catch(e){alert(e.message)}})}
 const render36=render;render=function(){render36();$('nav').innerHTML=[-1,...sectionOrder36()].map(i=>`<button class="${page===i?'active':''}" onclick="go(${i})">${i===-1?'📅 Calendario':icon36(S.images36?.[i]||icons[i]||'💡')+' '+esc(sectionLabel(i))}</button>`).join('');if(page>=0&&page<14){$('content').querySelectorAll('.tile').forEach((t,i)=>{let o=visibleCatalog(page)[i];if(!o)return;let span=t.querySelector('.row span');if(span&&o.image36)span.innerHTML=icon36(o.image36);t.insertAdjacentHTML('beforeend',`<button onclick="productImage36(${page},'${o.id}')">Imagen</button>${page===8&&Number.isFinite(stock36(o))?`<small>Existencias: ${Math.max(0,stock36(o)-held36(o))}</small>`:''}`)})}if(page===-1&&P())$('content').insertAdjacentHTML('beforeend',`<div class="panel"><button onclick="reverse36()" ${journal36?.ids.includes(selected)&&journal36.after===JSON.stringify(S)?'':'disabled'}>Revertir última operación del alumno</button></div>`)};
-help33=function(){let d=$('modal');d.innerHTML=`<h2>Ayuda <button style="float:right" onclick="$('modal').close()">×</button></h2><details open><summary>¿Cómo se juega?</summary><p>28 días, cuatro semanas. Salud inicial 10, bienestar 5. Consulta el calendario y cubre vivienda, alimentación, transporte y facturas. Ahorrar, invertir y donar son voluntarios.</p><p>Salarios: ${salaries.map(x=>eur(x)).join(' · ')}</p></details><details><summary>¿Cómo se calcula mi nota?</summary><p>Economía ${S.settings.economyWeight} %, salud ${S.settings.healthWeight} %, bienestar ${S.settings.wellWeight} %. Patrimonio objetivo: ${S.settings.wealthTarget} % del salario inicial. Nota final: media de cuatro balances semanales.</p></details><details><summary>¿Cómo funcionan los dados?</summary><p>D6: metales y alquileres. 2D6: variación bursátil. Los dados de imprevistos están en Genially. Introduce el resultado en el juego. Si sale una enfermedad física, se valora la salud, la alimentación y la actividad física. En una enfermedad psicológica se valoran la salud, el bienestar acumulado y las semanas con bienestar bajo. La gravedad es una regla ficticia de la partida.</p></details><details><summary>Preguntas frecuentes</summary><p><b>¿Sin dinero?</b> Solicita ayudas si cumples los requisitos, vende activos o pide un préstamo.</p><p><b>¿Factura impagada?</b> Se registra deuda.</p><p><b>¿Salud cero?</b> Solicita urgencias; no quedas eliminado.</p><p><b>¿Donaciones?</b> Elige una cantidad y el compañero que la recibirá. Las donaciones se registran los domingos.</p><p><b>¿Compra equivocada?</b> El profesor puede revertir la última operación si no hay cambios posteriores.</p><p><b>¿Ausencia?</b> El profesor puede consultar jornadas individuales y recuperar alimentación, cultura u ocio con el catálogo histórico. Se recalculan los balances registrados cuando es posible. Las decisiones dependientes de bonos liquidados, sorteos o cobros posteriores requieren revisión.</p></details>`;d.showModal()};
+help33=function(){
+  const modal=$('modal');
+  const settings=S.settings;
+  const fullGoal=settings.wealthTarget;
+  const schedules=[0,1,2,3,4,5,6,7,8,9,10,13].map(module=>
+    `<li><strong>${esc(sectionLabel(module))}</strong> · ${esc(catalogAvailability(module))}.</li>`).join('');
+  const faqs=[
+    ['1. Cómo empezar y qué controlar',`
+      <ol>
+        <li>En Administración → Gestión de alumnos, da de alta a los participantes con su salario bruto. Los salarios del juego van de ${eur(salaries[0])} a ${eur(salaries.at(-1))}.</li>
+        <li>En Calendario, pulsa <strong>Iniciar mes</strong>. Revisa la nómina de cada alumno. El IRPF se descuenta al confirmar y el resto queda como saldo inicial.</li>
+        <li>Selecciona al alumno antes de registrar cada decisión. Comprueba el precio final, los impuestos y los efectos del producto en la ventana de confirmación.</li>
+      </ol>
+      <p>La partida dura 28 días. Cada alumno comienza con 10 de salud y 5 de bienestar. Los pagos se hacen en euros enteros. El saldo es el dinero disponible hoy. El patrimonio neto incluye también los bienes y ahorros que computa el juego, descontando las deudas.</p>`],
+    ['2. Calendario, avisos y días pendientes',`
+      <p>Al avanzar, revisa los pagos automáticos, los depósitos o préstamos que vencen, las ayudas que se conceden y los balances semanales. La ventana aplica esos movimientos al pulsar <strong>Confirmar</strong>.</p>
+      <ul>${schedules}</ul>
+      <p>Los días anteriores se pueden consultar desde el calendario. Usa la recuperación individual si un alumno faltó. El juego comprueba si la operación puede reconstruirse con sus datos e impide registrarla dos veces. Una compra que afecte a cálculos posteriores puede requerir revisión.</p>`],
+    ['3. Vivienda, transporte, equipamiento y seguros',`
+      <p>El lunes 1 se elige vivienda habitual en <strong>Vivienda</strong>. Puedes comprarla o alquilarla según la ficha. Conservas la vivienda todo el mes. La ventana desglosa el coste inicial y los gastos futuros por fecha. Los inmuebles de inversión se adquieren por subasta en su propia sección.</p>
+      <p>En Transporte puedes caminar, usar transporte público o adquirir un vehículo. Revisa el coste inicial, el seguro incluido cuando corresponda, el mantenimiento y el impuesto de circulación. Los vehículos en propiedad se pueden vender y sustituir los días 9, 16 y 23.</p>
+      <p>En Equipamiento se pueden comprar varios artículos distintos si hay saldo. Los equipamientos que consumen energía pueden subir la factura. Los alumnos empiezan sin móvil y pueden comprar uno por partida. Los teléfonos y las suscripciones se contratan por separado los sábados.</p>
+      <p>Las pólizas adicionales del día 2 cubren el ${settings.insuranceCoverage} % de los sucesos compatibles. Hogar cubre reparación de vivienda y avería de electrodoméstico. Todo riesgo vehículo cubre avería de vehículo y grúa. Multiseguro cubre esos cuatro casos. La ventana del imprevisto desglosa qué parte paga el seguro.</p>`],
+    ['4. Alimentación, salud, bienestar y ocio',`
+      <p>En el supermercado, compara precio, nutrición y riesgo. Compra alimentos de varios grupos. Un producto puede dar bienestar inmediato y a la vez restar nutrición o acumular riesgo. La comida aporta como máximo ${settings.foodWellCap} puntos de bienestar por semana.</p>
+      <p>Al cerrar la semana, el ajuste de salud por nutrición es −3 con 3 puntos o menos, −2 con 4 a 6, −1 con 7 a 9, 0 con 10 a 14 y +1 con 15 o más. Con menos de cuatro grupos alimentarios, solo cuentan hasta 9 puntos de nutrición. El riesgo resta otro punto a partir de 3, dos a partir de 5 y tres a partir de 7.</p>
+      <p>La vivienda, el transporte y las suscripciones pueden compensar hasta ${settings.materialCap} puntos de la rutina semanal, que resta ${settings.routine}. El transporte también puede aportar salud. Tras el balance, un indicador que queda en ${settings.crossThreshold} o menos resta un punto al otro. Salud y bienestar tienen un máximo de 10 y un mínimo de 0.</p>
+      <p>Elige una actividad por semana en Cultura y deporte y otra en Ocio y vida social. Hay opciones gratuitas y de pago. La ventana indica quién paga, el precio y sus efectos. Las opciones públicas de deporte, biblioteca y cultura se consultan en Estado del bienestar.</p>`],
+    ['5. Ahorros, préstamos e inversiones',`
+      <p>Los jueves puedes contratar depósitos y préstamos o invertir. En un depósito, el capital queda inmovilizado hasta el día de vencimiento indicado en la confirmación. Al vencer se abonan capital e interés.</p>
+      <p>Un préstamo da saldo hoy a cambio de una deuda. Antes de contratarlo, revisa los euros que tendrás que devolver. Los préstamos entre compañeros tienen vencimiento y se pueden gestionar desde Ahorros para amortizar, aplazar o condonar importes, según el contrato.</p>
+      <p>Las inversiones se organizan por jueves. Las subastas adjudican las unidades según las ofertas y las existencias. Los inmuebles de inversión admiten de uno a cuatro participantes. Revisa entrada, cuota y saldo disponible antes de pujar.</p>
+      <p>Para actualizar una inversión anterior, tira los dados en Genially y abre <strong>Inversiones → Registrar resultado de Genially</strong> con el alumno seleccionado. Introduce la variación en euros, como −15 si pierde 15 €. En acciones y metales cambia el valor en cartera. En inmuebles se registra el resultado neto en el saldo. Escribe 0 si no hubo cambio y deja en blanco las inversiones aún pendientes.</p>`],
+    ['6. Imprevistos y premios',`
+      <p>Los viernes, selecciona al alumno y usa <strong>Registrar resultado de Genially</strong>. Elige el suceso que ha salido y revisa su coste, los efectos y la cobertura antes de confirmar. Se registra un imprevisto por alumno y semana.</p>
+      <p>Para una enfermedad física, el juego calcula la gravedad con salud, alimentación, riesgo, bienestar y actividad física. Para una psicológica, usa bienestar, salud y semanas con bienestar bajo. Si hay una opción sanitaria disponible, el comprobante permite acceder a ella.</p>
+      <p>Para una lotería, ruleta u otro premio, abre <strong>Imprevistos → Premios</strong>. Introduce el origen, el importe en euros enteros y los cambios de salud o bienestar. Usa valores negativos para restar puntos. El premio queda registrado aparte del imprevisto semanal.</p>`],
+    ['7. Estado del bienestar, Hacienda y Solidaridad',`
+      <p>En Estado del bienestar, selecciona al alumno y pulsa Conceder o Elegir atención. La ficha explica los requisitos y el motivo si el botón está gris. Sanidad se habilita con salud de 7 o menos, urgencias con 2 o menos y asistencia psicológica con bienestar de 7 o menos. La atención pública se financia con impuestos y cuesta 0 € al alumno. La privada cuesta el doble y proporciona el doble de puntos, hasta 10.</p>
+      <ul>
+        <li><strong>Bono alimentario</strong> · se puede pedir el día 1, 9, 16 o 23. Se aplica a alimentos compatibles.</li>
+        <li><strong>Bono de transporte</strong> · se solicita el día 2 tras contratar transporte público y se abona como reembolso.</li>
+        <li><strong>Bono cultural</strong> · se solicita el día 3 y se reserva para actividades compatibles.</li>
+        <li><strong>Bono energético</strong> · el juego lo concede al entrar en el día 7 a quienes cumplen los requisitos, si hay presupuesto. Se reserva para los suministros.</li>
+      </ul>
+      <p>La ayuda al alquiler se pide el día que se contrata el alquiler. Las fichas de Hacienda indican los impuestos de compra y los que se liquidan según el calendario. El IVA incluido en la comida se acumula por fracciones en Hacienda y el alumno paga el precio entero de la ficha.</p>
+      <p>Los domingos puedes donar directamente a otro alumno desde Solidaridad. Cada donación mueve saldo entre ambos. El juego valora el esfuerzo solidario semanal y comprueba las devoluciones circulares.</p>`],
+    ['8. Cómo se calcula la nota y cuándo se guarda',`
+      <p>El juego guarda una nota sobre 10 al cerrar cada domingo, en los días 7, 14, 21 y 28. Consulta las cuatro notas y sus desgloses en <strong>Calendario → Historial de notas</strong>. <strong>Finalizar mes</strong> guarda la cuarta y calcula su media aritmética.</p>
+      <ul>
+        <li><strong>Economía · ${settings.economyWeight} %.</strong> Se compara el patrimonio neto con el ${fullGoal} % del salario inicial. Alcanzar ese objetivo da los ${roundGrade(settings.economyWeight/10)} puntos del bloque. Por debajo, los puntos son proporcionales.</li>
+        <li><strong>Salud · ${settings.healthWeight} %.</strong> Se multiplica la salud tras el cierre, de 0 a 10, por ${settings.healthWeight/100}.</li>
+        <li><strong>Bienestar · ${settings.wellWeight} %.</strong> Se multiplica el bienestar tras el cierre, de 0 a 10, por ${settings.wellWeight/100}.</li>
+      </ul>
+      <p>Ejemplo con la configuración actual. Si alcanzas el objetivo económico y terminas la semana con 8 de salud y 6 de bienestar, obtienes ${roundGrade(settings.economyWeight/10+8*settings.healthWeight/100+6*settings.wellWeight/100)}/10.</p>`],
+    ['9. Qué hacer para aspirar a un 10',`
+      <ol>
+        <li>Apunta el patrimonio que necesitas al cerrar cada semana. Con ${eur(500)} de salario y el objetivo actual, la meta económica es ${eur(500*fullGoal/100)}.</li>
+        <li>Reserva saldo para gastos obligatorios y elige vivienda y transporte que puedas mantener. Antes de pagar, mira el saldo que quedará y los avisos de los próximos días.</li>
+        <li>En cada compra semanal, intenta llegar a 15 puntos de nutrición con al menos cuatro grupos y mantener el riesgo por debajo de 3. Aprovecha los productos asequibles y las actividades gratuitas que aporten salud o bienestar.</li>
+        <li>Revisa ambos indicadores antes del domingo. La rutina y el efecto cruzado pueden bajar la nota incluso si has empezado bien. Usa los servicios o bonos que correspondan a tu situación.</li>
+        <li>Invierte o presta tras cubrir tu presupuesto. Usa el ahorro a plazo solo si puedes esperar al vencimiento y registra el resultado de Genially cuando llegue el jueves.</li>
+      </ol>
+      <p>Con los tres bloques activos, sacar 10 en una semana exige alcanzar el objetivo patrimonial y cerrar con salud 10 y bienestar 10. Para un 10 final, necesitas mantenerlo en los cuatro cierres.</p>`],
+    ['10. Errores, partidas guardadas y controles del profesor',`
+      <p>Si una operación se registró por error, revisa el historial de operaciones reversibles. El juego comprueba si hay acciones posteriores que dependen de ella. Consultar una jornada anterior conserva el avance. Retroceder toda la clase requiere confirmación y descarta lo ocurrido después de esa jornada.</p>
+      <p>Los parámetros del engranaje cambian las reglas de la partida. La partida sin conexión se guarda en el navegador. La conectada se guarda en Firebase y se comparte entre los dispositivos autorizados. Genially aporta los resultados de las tiradas, que se introducen en el juego.</p>`]
+  ];
+  modal.innerHTML=`<h2>Ayuda · Guía de SOBREVIVIENDO</h2>
+    ${faqs.map(([title,answer],index)=>`<details class="panel" ${index===0?'open':''}><summary><strong>${esc(title)}</strong></summary>${answer}</details>`).join('')}
+    <form method="dialog"><button class="primary">Cerrar ayuda</button></form>`;
+  if(!modal.open)modal.showModal();
+};
 
 // 3.9: journal persisted with the same atomic state write.
 const rawAct37=act36;
