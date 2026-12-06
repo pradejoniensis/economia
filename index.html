@@ -5,6 +5,8 @@
 .game-banner{position:relative;container-type:inline-size;align-self:center;width:100%;max-width:1672px;justify-self:center}
 .game-banner img{height:auto;aspect-ratio:1672/221;object-fit:contain}
 body:has(#app[hidden]) #header33{display:none}
+body:has(#app[hidden]) .game-banner{overflow:hidden}
+body:has(#app[hidden]) .game-banner img{width:107.4%;max-width:none}
 header img{width:100%;display:block}
 #header33 button{
   position:absolute;
@@ -991,7 +993,7 @@ function catalogueWeekTitle(module,option){
   const day=sectionDays[module]?.[weekNumber-1];
   if(weekNumber<5)return 'Semana '+weekNumber+(day?' - '+calendarWeekdays[(day-1)%7]+' '+day:'');
   const dates=catalogAvailability(module);
-  return 'Todas las semanas'+(dates?' · '+dates:'');
+  return 'Todas las semanas'+(dates?' - '+dates.toLowerCase():'');
 }
 const catalogSections={
   0:[
@@ -1574,7 +1576,12 @@ function sectionLabel(id){
   const former=(id===4&&saved==='Suscripciones')||(id===11&&saved==='Hacienda e impuestos')||(id===13&&saved==='Solidaridad y cooperación');
   return former?labels33[id]:saved||labels33[id];
 }
-const tasks33=['Salario, IRPF, vivienda y comida','Transporte y seguros','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad, bono energético y balance','Luz, agua y basuras','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Calefacción, internet e IVTM','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Higiene, limpieza y patrimonio','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad, IBI y cierre'];
+const tasks33=['Salario, IRPF, vivienda y comida','Transporte y seguros','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Luz, agua y basuras','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Calefacción, internet e IVTM','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad y balance','Higiene, limpieza y patrimonio','Supermercado y transporte','Equipamiento y cultura','Ahorros e inversiones','Imprevistos','Ocio, móviles y suscripciones','Solidaridad, IBI y cierre'].map((task,index)=>{
+  const day=index+1;
+  const vouchers=[['12-8','Bono alimentario'],['12-10','Bono transporte'],
+    ['12-11','Bono cultural'],['12-9','Bono energético automático']];
+  return [task,...vouchers.filter(([id])=>publicDates[id].includes(day)).map(([,label])=>label)].join(' · ');
+});
 function calendar33(){
   const viewed=viewedDay!==null&&viewedDay<S.day?viewedDay:null;
   return `<div class="panel"><h2>Calendario general</h2>${viewed!==null?historicalDayPanel(viewed):''}<div class="calendar">
