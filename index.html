@@ -476,6 +476,75 @@ const replacementOptions={
     {id:'10-snack',name:'Merienda con amigos',price:10,icon:'🥪',health:0,well:3,week:3,description:'Comparte una merienda y pasa la tarde con tus amigos.'}
   ]
 };
+const compatibleIcons={
+  "Ventilador": "🌪️",
+  "Mesa de estudio": "📐",
+  "Tablet": "🔷",
+  "Gimnasio doméstico": "🏅",
+  "Lentejas": "🍛",
+  "Garbanzos": "🥣",
+  "Alubias": "🍘",
+  "Nokia 105": "☎️",
+  "Samsung Galaxy A14 reacondicionado": "📳",
+  "Xiaomi Redmi Note 13": "📨",
+  "Apple iPhone 15": "📱",
+  "Netflix": "📡",
+  "Amazon Prime": "📀",
+  "Disney+": "🎠",
+  "HBO Max": "🎞️",
+  "Movistar Plus+": "📻",
+  "YouTube Premium": "▶️",
+  "Discord Nitro": "🎙️",
+  "Ir al teatro": "🎦",
+  "Depósito 300 €|1": "📥",
+  "Bitcoin": "💲",
+  "Avería vehículo": "🚧",
+  "Herencia": "📃",
+  "Robo cartera": "💼",
+  "Problema familiar": "💔",
+  "IRPF nómina": "📄",
+  "IVTM": "🛣️",
+  "Sanidad": "💉",
+  "Donar 5 €": "👋",
+  "Colesterol alto": "🔴",
+  "Lumbalgia persistente": "💫",
+  "Infarto": "💓",
+  "Neumonía grave": "😷",
+  "Sobrecarga emocional": "😵",
+  "Agotamiento emocional": "😩",
+  "Spa": "🛀",
+  "Escapada": "🎒",
+  "Bubble tea": "🍹",
+  "Lavavajillas": "🚿",
+  "Congelador": "⛄",
+  "Correr": "🏃",
+  "Piscina": "🏊",
+  "Taller de cocina": "🍳",
+  "Escalada": "⛰️",
+  "Ciclismo": "🚴",
+  "Pasear": "👟",
+  "Depósito 150 €|2": "📟",
+  "Préstamo 100 → 110 €": "📎",
+  "Oro lingote": "🔶",
+  "Skincare": "💁",
+  "TikTok viral": "📢",
+  "Picnic": "🍇",
+  "Fiesta amigos": "👯",
+  "Todo riesgo vehículo": "🏁",
+  "Patrimonio": "🗃️",
+  "IVA general": "📇",
+  "IVA superreducido": "🔬",
+  "IVA reducido": "🔢",
+  "Asistencia psicológica": "💬",
+  "Trabajo extra": "🔧",
+  "Dentista": "😬",
+  "Dolor de espalda": "😖",
+  "Lesión de rodilla": "💥",
+  "Esguince de tobillo": "👣",
+  "Ictus": "👁️",
+  "Batalla de aura": "✨",
+  "Gimnasio": "🎽"
+};
 function applyApprovedIcons(catalog){
   for(const [module,options] of Object.entries(replacementOptions)){
     const section=catalog[module];
@@ -503,6 +572,11 @@ function applyApprovedIcons(catalog){
       if(!option.themedIconApplied&&Object.hasOwn(themedItemIcons,themedKey)){
         option.icon=themedItemIcons[themedKey];
         option.themedIconApplied=true;
+      }
+      if(!option.compatibleIconApplied&&Object.hasOwn(compatibleIcons,themedKey)){
+        option.icon=compatibleIcons[themedKey];
+        option.compatibleIconApplied=true;
+        option.approvedIconApplied=true;
       }
       if(option.approvedIconApplied||!Object.hasOwn(approvedItemIcons,option.name))continue;
       option.icon=approvedItemIcons[option.name];
@@ -925,7 +999,7 @@ function eventCatalogOnPage(){
   const point=amount=>amount>0?'+'+amount:String(amount||0);
   return `<div class="grid">${[...general,...medical].map(event=>`
     <div class="tile">
-      <span aria-hidden="true" style="font-size:30px">${esc(themedEventIcons[event.name]||(event.type==='Suceso general'?'🍀':'🏥'))}</span>
+      <span aria-hidden="true" style="font-size:30px">${esc(compatibleIcons[event.name]||themedEventIcons[event.name]||(event.type==='Suceso general'?'🍀':'🏥'))}</span>
       <h3>${esc(event.name)}</h3>
       <small>${esc(event.type)}</small>
       <b class="money">${event.amount>0?'+':''}${eur(event.amount)}</b>
