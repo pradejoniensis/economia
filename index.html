@@ -1580,7 +1580,7 @@ const tasks33=['IRPF, vivienda y supermercado','Transporte y seguros','Equipamie
   const day=index+1;
   const vouchers=[['12-8','Bono alimentario'],['12-10','Bono transporte'],
     ['12-11','Bono cultural'],['12-9','Bono energético']];
-  return [task,...vouchers.filter(([id])=>publicDates[id].includes(day)).map(([,label])=>label)].join(day===1||day===7?'. ':' · ');
+  return [task,...vouchers.filter(([id])=>publicDates[id].includes(day)).map(([,label])=>label)].join(' · ');
 });
 function calendar33(){
   const viewed=viewedDay!==null&&viewedDay<S.day?viewedDay:null;
