@@ -422,7 +422,7 @@ const themedEventIcons={
   "Dinero encontrado": "🔍",
   "Reembolso": "💸",
   "Semana tranquila": "😌",
-  "Sin novedades": "💤",
+  "Sin novedades": "😃",
   "Llaves perdidas": "🗝️",
   "Farmacia": "💊",
   "Multa": "🚨",
@@ -483,6 +483,9 @@ const replacementOptions={
   ]
 };
 const compatibleIcons={
+  "Ingreso mínimo vital": "💳",
+  "Ayuda alquiler": "📝",
+  "Depósito 100 €|1": "📂",
   "Ventilador": "🌪️",
   "Mesa de estudio": "📐",
   "Tablet": "🔷",
@@ -717,16 +720,28 @@ function receiptDetails(module,option,p){
     const home=p.home;
     const supplies=['Electricidad','Agua','Calefacción','Internet y teléfono','Higiene','Limpieza'];
     const days=[8,8,15,15,22,22];
-    const futureSupplies=days.reduce((total,day,i)=>total+(day>S.day?(home.bills?.[i]||0):0),0);
-    const details=[
+    const expenses=supplies.map((name,i)=>({name,day:days[i],amount:home.bills?.[i]||0}))
+      .filter(expense=>expense.day>S.day);
+    const supplyTotal=expenses.reduce((total,expense)=>total+expense.amount,0);
+    const disabled=[];
+    const taxes=[['11-1','Tasa de basuras',S.settings['waste'+housingBand(home)]||0]];
+    if(home.buy){
+      taxes.push(['11-4','IBI',home.ibi||0]);
+      if(S.day<22)expenses.push({name:'Comunidad y mantenimiento',day:22,amount:homeMaintenance(home)});
+    }
+    for(const [id,name,amount] of taxes){
+      const tax=list(11).find(item=>item.id===id);
+      if(!tax||tax.disabled){disabled.push(name+': sin cobro por configuración de la partida.');continue}
+      if(tax.day>S.day)expenses.push({name,day:tax.day,amount});
+    }
+    expenses.sort((a,b)=>a.day-b.day);
+    return [
       home.buy?`Entrada: ${eur(home.entry)} · Primera cuota: ${eur(home.mortgage)}.`:`Alquiler: ${eur(home.price)}.`,
-      ...supplies.flatMap((name,i)=>days[i]>S.day?[`Día ${days[i]} · ${name}: ${eur(home.bills?.[i])}.`]:[]),
-      `TOTAL de suministros previstos: ${eur(futureSupplies)}.`,
-      `Día 8 · Tasa de basuras: ${eur(S.settings['waste'+housingBand(home)]||0)} si está activa.`
+      ...expenses.map(({day,name,amount})=>`Día ${day} · ${name}: ${eur(amount)}.`),
+      ...disabled,
+      `TOTAL de suministros previstos: ${eur(supplyTotal)}.`,
+      `TOTAL de gastos futuros de vivienda: ${eur(expenses.reduce((total,expense)=>total+expense.amount,0))}.`
     ];
-    if(home.buy)details.push(`Día 22 · Comunidad y mantenimiento: ${eur(homeMaintenance(home))}.`,
-      `Día 28 · IBI por tener la vivienda en propiedad: ${eur(home.ibi)} si está activo.`);
-    return details;
   }
   if(module===1&&p.vehicle){
     const vehicle=p.vehicle;
@@ -991,9 +1006,79 @@ function catalogueWeekTitle(module,option){
   const days={6:'3, 10, 17 y 24',7:'4, 11, 18 y 25',8:'4, 11, 18 y 25',10:'6, 13, 20 y 27'}[module];
   return 'Todas las semanas'+(days?' · Días '+days:'');
 }
+const catalogSections={
+  0:[
+    ['Solo alquiler',['0-0']],
+    ['Segunda mano',['0-1','0-2','0-5']],
+    ['Obra nueva',['0-6','0-3','0-4']]
+  ],
+  2:[
+    ['Cocina',['2-0','2-18','2-3','2-4','2-17']],
+    ['Limpieza',['2-1','2-19','2-2','2-15']],
+    ['Climatización',['2-fan','2-5']],
+    ['Entretenimiento',['2-11','2-12','2-13','2-14','2-16']],
+    ['Productividad',['2-desk','2-8','2-9','2-10']]
+  ],
+  4:[
+    ['Teléfonos',['mobile-nokia','mobile-samsung','mobile-redmi','mobile-iphone']],
+    ['Cine',['4-0','4-1','4-2','4-3','sub-Movistar Plus+']],
+    ['Vídeo',['4-7','sub-Discord Nitro']],
+    ['Videojuegos',['4-6','sub-Xbox Game Pass','sub-Nintendo Switch Online']],
+    ['Música',['4-4']],
+    ['Inteligencia artificial',['sub-ChatGPT Plus']]
+  ],
+  1:[
+    ['Ecológico',['1-0','1-1','1-2','1-3']],
+    ['Motos',['1-4','1-5']],
+    ['Coches nuevos',['1-9','1-10','1-11']],
+    ['Coches de segunda mano',['1-6','1-7','1-8']]
+  ],
+  3:[
+    ['Cereales y legumbres',['3-0','3-1','3-2','3-3','3-4','3-5']],
+    ['Frutas y verduras',['3-6','3-7','3-8','3-9','3-10','3-11']],
+    ['Carne y lácteos',['3-15','3-16','3-17','3-21','3-12','3-14','3-13']],
+    ['Pescado',['3-18','3-19','3-20']],
+    ['Aceites',['3-23','3-22','3-24']],
+    ['Ultraprocesados',['3-25','3-26','3-27','3-28','3-29','3-30','3-31']],
+    ['Bebidas',['3-32','3-33','3-34','3-35']]
+  ],
+  12:[
+    ['Servicios esenciales',['12-0','12-1','12-2','12-6','12-7','12-8','12-9','12-10']],
+    ['Servicios no esenciales',['12-3','12-4','12-5','12-11']]
+  ],
+  11:[
+    ['Impuestos nacionales',['11-0','11-8','11-6','11-10','11-9']],
+    ['Impuestos autonómicos',['11-3','11-11','11-5','11-7']],
+    ['Impuestos municipales',['11-4','11-2','11-1']]
+  ]
+};
+function sectionGroups(items,sections,fallback){
+  const remaining=new Map(items.map(item=>[item.id,item]));
+  const groups=sections.map(([title,ids])=>[title,ids.flatMap(id=>{
+    if(!remaining.has(id))return [];
+    const item=remaining.get(id);
+    remaining.delete(id);
+    return [item];
+  })]);
+  if(remaining.size)groups.push([fallback,[...remaining.values()]]);
+  return groups.filter(([,options])=>options.length);
+}
+function catalogGroups(module){
+  const items=list(module);
+  if(catalogSections[module])return sectionGroups(items,catalogSections[module],'Otras opciones');
+  if(module!==9&&items.some(option=>option.week)){
+    return [1,2,3,4,5].flatMap(number=>{
+      const options=items.filter(option=>catalogueWeek(option)===number);
+      return options.length?[[catalogueWeekTitle(module,options[0]),options]]:[];
+    });
+  }
+  return [['',module===9?items.filter(option=>!option.medical||Object.hasOwn(illnessNames,option.id)):items]];
+}
 function visibleCatalog(module){
-  if(list(module).some(option=>option.week)&&module!==9)return [...list(module)].sort((a,b)=>catalogueWeek(a)-catalogueWeek(b));
-  return module===9?list(module).filter(option=>!option.medical||Object.hasOwn(illnessNames,option.id)):list(module);
+  return catalogGroups(module).flatMap(([,items])=>items);
+}
+function catalogGroupHeading(title){
+  return title?`<h3 style="grid-column:1/-1">${esc(title)}</h3>`:'';
 }
 function catalogTitle(module,option){
   if(module!==9||!option.medical)return option.name;
@@ -1015,23 +1100,28 @@ function eventCatalogOnPage(){
     const id=option.baseId||option.id;
     if(!unique.has(id))unique.set(id,option);
   }
-  const general=[...unique.values()].map(option=>({name:option.name,type:'Suceso general',
-    amount:-(option.baseId==='9-4'?option.price+round(-option.price*taxRate('11-5',10)/100):option.price),
+  const general=[...unique].map(([id,option])=>({id,name:option.name,type:'Suceso general',
+    amount:-(id==='9-4'?option.price+round(-option.price*taxRate('11-5',10)/100):option.price),
     health:option.health,well:option.well}));
-  const medical=Object.entries(illnessNames).flatMap(([id,variants])=>{
+  const generalGroups=sectionGroups(general,[
+    ['Imprevisto positivo',['9-0','9-1','9-2','9-3','9-24','9-4','9-5','9-8','9-9','9-6','9-7','9-11','9-27','9-28']],
+    ['Imprevisto negativo',['9-10','9-23','9-15','9-16','9-17','9-25','9-18','9-12','9-13','9-14','9-19','9-20','9-26','9-21','9-22','9-29']]
+  ],'Otros imprevistos');
+  const medicalGroups=Object.entries(illnessNames).flatMap(([id,variants])=>{
     const option=list(9).find(item=>item.id===id&&!item.disabled);
     if(!option)return [];
-    return variants.map(name=>({name,type:catalogTitle(9,option),amount:-option.price,health:option.health,well:option.well}));
+    const type=catalogTitle(9,option);
+    return [[type,variants.map(name=>({name,type,amount:-option.price,health:option.health,well:option.well}))]];
   });
   const point=amount=>amount>0?'+'+amount:String(amount||0);
-  return `<div class="grid">${[...general,...medical].map(event=>`
+  return `<div class="grid">${[...generalGroups,...medicalGroups].map(([title,events])=>catalogGroupHeading(title)+events.map(event=>`
     <div class="tile">
       <span aria-hidden="true" style="font-size:30px">${esc(compatibleIcons[event.name]||themedEventIcons[event.name]||(event.type==='Suceso general'?'🍀':'🏥'))}</span>
       <h3>${esc(event.name)}</h3>
-      <small>${esc(event.type)}</small>
+      ${insurancePoliciesFor(event.id).length?`<small>🛡️ Admite cobertura de seguro</small>`:''}
       <b class="money">${event.amount>0?'+':''}${eur(event.amount)}</b>
       <span>❤️ Salud ${point(event.health)} · ⭐ Bienestar ${point(event.well)}</span>
-    </div>`).join('')}</div>`;
+    </div>`).join('')).join('')}</div>`;
 }
 function illnessCaseName(p,option){
   if(!option)return '';
@@ -1070,9 +1160,12 @@ function registerGeniallyEvent(preselected=''){
     <p>En caso de enfermedad, el juego calcula la gravedad con los datos del alumno.</p>`,
     form=>confirmGeniallyEvent(p,day,form.get('result')));
 }
+function insurancePoliciesFor(id){
+  return ['9-17','9-25'].includes(id)?['5-1','5-2']:['9-18','9-16'].includes(id)?['5-0','5-2']:[];
+}
 function eventEffects(p,option){
   const id=option.baseId||option.id;
-  const coverage=['9-17','9-25'].includes(id)?['5-1','5-2']:['9-18','9-16'].includes(id)?['5-0','5-2']:[];
+  const coverage=insurancePoliciesFor(id);
   const policy=p.owned.find(item=>coverage.includes(item.id));
   const insured=!!policy;
   const price=round(option.price*(insured?1-S.settings.insuranceCoverage/100:1));
@@ -1459,7 +1552,7 @@ function stepDay(){if(S.day>28)return;if(!S.students.length)throw Error('Añade 
 function sellShared(i){act(()=>{let a=P().assets[i];if(!a?.shared||![11,18,25].includes(S.day))throw Error('Venta no disponible');for(let p of S.students){let b=p.assets.find(x=>x.shared===a.shared);if(!b)continue;change(p,'Venta conjunta '+b.name,round(b.value*.9-b.debt),0,0,true);p.realized=round((p.realized||0)-b.value*.1);p.assets=p.assets.filter(x=>x!==b)}})}function sell(i){act(()=>{let p=P(),a=p.assets[i];if(!a)throw Error('Activo inexistente');if(a.kind==='deposit')throw Error('Depósito bloqueado');if(![4,11,18,25].includes(S.day))throw Error('Venta disponible los jueves');if(a.shared)throw Error('La venta compartida requiere liquidación conjunta');let v=a.kind==='property'?round(a.value*.9-a.debt):a.value;change(p,'Venta '+a.name,v,0,0,a.kind==='property');p.assets.splice(i,1);p.realized=round((p.realized||0)+(a.kind==='property'?a.value*.9-a.value:v-a.price))})}
 function edit(m,id){let o=list(m).find(x=>x.id===id)||{...clone(list(m)[0]||defaults[m][0]),id:uid(),name:'',icon:icons[m],price:0,health:0,well:0,disabled:false};let extra=Object.keys(o).filter(k=>!['id','name','icon','price','health','well','disabled'].includes(k));open('Editar opción',field('name','Nombre',o.name)+field('icon','Icono / emoji',o.icon)+field('price','Importe (€)',o.price,'number')+field('health','Salud',o.health,'number')+field('well','Bienestar',o.well,'number')+extra.map(k=>k==='bills'? ["Electricidad","Agua","Calefacción","Internet y teléfono","Higiene","Limpieza"].map((n,i)=>field("bill"+i,n,o.bills[i],"number")).join(''):field(k,({entry:"Entrada inicial",mortgage:"Cuota hipotecaria",ibi:"IBI",maintenance:"Mantenimiento",insurance:"Seguro",tax:"Impuesto",days:"Duración (días)",rate:"Interés (%)",repay:"Importe a devolver",value:"Valor",rent:"Renta",volatility:"Volatilidad",risk:"Riesgos de salud",nutrition:"Valor nutricional",group:"Grupo alimentario",week:"Semana",day:"Día",coverage:"Cobertura",stock:"Existencias",description:"Descripción",kind:"Tipo",repair:"Reparación",vat:"IVA (%)"})[k]||({low:"Ayuda moderada",medical:"Tipo de problema médico",baseId:"Referencia del suceso",image36:"Imagen",bills:"Suministros",requirements:"Requisitos",probability:"Probabilidad",disabled:"No disponible"})[k]||"Parámetro adicional",Array.isArray(o[k])?JSON.stringify(o[k]):o[k],typeof o[k]==='number'?'number':'text')).join('')+`<label><input type="checkbox" name="available" ${!o.disabled?'checked':''}> Disponible en el catálogo</label>`,f=>act(()=>{let x={...o};for(let k of ['name','icon','price','health','well',...extra])x[k]=typeof o[k]==='number'?+f.get(k):k==='bills'?Array.from({length:6},(_,i)=>+f.get("bill"+i)):Array.isArray(o[k])?JSON.parse(f.get(k)):f.get(k);x.disabled=!f.has('available');if(['entry','mortgage','ibi','maintenance','insurance','tax','days','rate','repay','value','rent','volatility','risk'].some(k=>k in x&&(!Number.isFinite(x[k])||x[k]<0))||('days' in x&&(!Number.isInteger(x.days)||x.days<1))||('bills' in x&&(!Array.isArray(x.bills)||x.bills.length!==6||x.bills.some(v=>!Number.isInteger(v)||v<0))))throw Error('Parámetros económicos inválidos');if(m===11&&S.students.length&&x.day!==o.day)throw Error('No cambies fechas fiscales durante una partida');if(m===11&&(!Number.isInteger(x.day)||x.day<0||x.day>28||x.price>100))throw Error('Fecha o tipo fiscal inválido');if(!x.name.trim()||Object.values(x).some(v=>typeof v==='number'&&!Number.isFinite(v))||(m!==9&&x.price<0)||Math.abs(x.health)>10||Math.abs(x.well)>10)throw Error('Valores inválidos');let i=list(m).findIndex(a=>a.id===id);if(i<0)list(m).push(x);else list(m)[i]=x}))}
 function download(name,data,type='application/json'){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function render(){let p=P();if(!p&&S.students.length){selected=S.students[0].id;p=P()}$('student').innerHTML=S.students.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${esc(x.name)}</option>`).join('')||'<option>Sin alumnos</option>';$('cash').textContent='💰 '+eur(p?.cash);$('health').textContent='❤️ '+(p?.health??'—')+'/10';$('well').textContent='⭐ '+(p?.well??'—')+'/10';$('date').textContent=S.day>28?'Partida finalizada':`Semana ${week()} · Día ${S.day}`;$('nav').innerHTML=[['🏠','Inicio'],...names.map((n,i)=>[icons[i],n]),['📋','Alumnos y evaluación'],['⚙️','Administración']].map(([i,n],j)=>`<button class="${page===j-1?'active':''}" onclick="go(${j-1})">${i} ${n}</button>`).join('');let html='';if(page===-1){let tasks=week()===1?['Salario, vivienda y comida','Transporte','Equipamiento y cultura','Inversiones','Suerte','Ocio','Solidaridad y balance']:['Facturas e impuestos','Supermercado','Cultura','Inversiones','Suerte','Ocio',week()===4?'Solidaridad, IBI y balance final':'Solidaridad y balance'];html=`<div class="panel"><div class="row spread"><h2>📅 Calendario de la partida</h2><button class="primary" onclick="advance()" ${S.day>28?'disabled':''}>Avanzar día →</button></div><div class="calendar">${tasks.map((t,i)=>`<div class="day ${S.day===(week()-1)*7+i+1?'today':''}"><b>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]} ${(week()-1)*7+i+1}</b><p>${t}</p></div>`).join('')}</div></div><div class="grid"><div class="panel"><h3>🏛️ Hacienda pública</h3><div class="big">${eur(S.treasury)}</div></div><div class="panel"><h3>📊 ${S.day>28?'Nota final':'Nota provisional'}</h3><div class="big">${p?(S.day>28&&p.marks.length?roundGrade(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)):'—'}/10</div></div></div>${p?`<div class="panel"><h3>Mi situación</h3>Patrimonio ${eur(val(p))} · Deuda ${eur(p.debts)} · Bonos: ${eur(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0))} · 💪 Nutrición ${p.nutrition} · 💀 Riesgo ${p.risk}<p>${esc(p.home?.name||'Sin vivienda')} · ${esc(p.vehicle?.name||'Sin transporte')}</p></div>`:''}<div class="panel"><button onclick="addStudent()">＋ Añadir alumno</button> <button onclick="go(14)">Ver todos los alumnos</button></div>`}else if(page===14){html=`<div class="panel"><div class="row spread"><h2>Alumnos y evaluación</h2><button onclick="addStudent()">＋ Alumno</button></div><div class="scroll"><table><tr><th>Alias</th><th>Saldo</th><th>Salud</th><th>Bienestar</th><th>Patrimonio</th><th>Nota</th><th></th></tr>${S.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${eur(x.cash)}</td><td>${x.health}</td><td>${x.well}</td><td>${eur(val(x))}</td><td>${x.marks.length?roundGrade(x.marks.reduce((a,b)=>a+b,0)/x.marks.length):grade(x)}</td><td><button onclick="adjust('${x.id}')">Editar</button> <button onclick="removeP('${x.id}')">×</button></td></tr>`).join('')}</table></div></div>`}else if(page===15){html=`<div class="panel"><h2>Administración</h2><p>Los catálogos se editan desde cada apartado. Los contratos ya adquiridos conservan sus condiciones.</p><div class="row"><button onclick="backup()">Exportar copia JSON</button><button onclick="$('import').click()">Importar copia</button><button onclick="undoLast()">Deshacer</button><button onclick="csv()">Exportar notas CSV</button></div><p class="muted">La versión nueva usa una ruta independiente en Firebase. La partida antigua no se sobrescribe.</p></div>`}else{html=`<div class="panel row spread"><h2>${icons[page]} ${names[page]}</h2>${page===9?'':`<button onclick="edit(${page})">＋ Añadir opción</button>`}</div>`;if(page===9)html+=`<div class="panel"><p>Introduce el resultado de Genially. Si sale una enfermedad, la gravedad se calcula para el alumno seleccionado.</p><button class="primary" onclick="registerGeniallyEvent()">Registrar resultado de Genially</button></div>${eventCatalogOnPage()}`;if(page===11||page===12)html+=publicBudgetSummary(p);if(page===13&&p)html+=`<div class="panel">Donado: ${eur(p.donated)}</div>`;if([7,8].includes(page)&&p)html+=`<div class="panel"><h3>Mis activos</h3>${p.assets.map((a,i)=>`<p>${esc(a.name)} · ${eur(a.value)} ${a.due?'· Vence día '+a.due:`<button onclick="${a.shared?'sellShared':'sell'}(${i})">Vender</button>`}</p>`).join('')||'Sin activos'}</div>`;if(page!==9)html+=`<div class="grid">${visibleCatalog(page).map((o,index,items)=>`${items.some(item=>item.week)&&(index===0||catalogueWeek(items[index-1])!==catalogueWeek(o))?`<h3 style="grid-column:1/-1">${catalogueWeekTitle(page,o)}</h3>`:''}${page===4&&(index===0||items[index-1].kind!==o.kind&&items[index-1].kind==='mobile')?`<h3 style="grid-column:1/-1">${o.kind==='mobile'?'Teléfonos móviles':'Suscripciones digitales'}</h3>`:''}<div class="tile"><div class="row spread"><span style="font-size:30px">${esc(o.icon)}</span><button onclick="edit(${page},'${o.id}')">⚙️</button></div><h3>${esc(catalogTitle(page,o))}</h3><b class="money">${page===11?o.day?'Día '+o.day:o.price+' %':eur(o.price)}</b>${page===12?publicCardCosts(p,o):o.kind==='private'?'<small>Servicio privado · paga el alumno</small>':''}<span>❤️ ${o.health||0} · ⭐ ${o.well||0}${o.nutrition!==undefined?' · 💪 Nutrición '+o.nutrition:''}${o.risk?' · 💀 Riesgo '+o.risk:''}</span>${o.week?' <small>Semana '+o.week+'</small>':''}${o.kind==='deposit'?`<small>${o.days} días · ${o.rate}%</small>`:''}${page===9?'':`<button ${!canAction(p,page,o)?'disabled':''} onclick="purchase(${page},'${o.id}')">${o.disabled?'Desactivado':page===12?(o.kind==='private'?'Contratar':healthcareIds.has(o.id)?'Elegir atención':'Conceder'):page===13?'Donar':page===0?(o.entry?'Comprar o alquilar':'Alquilar'):'Elegir'}</button>`}${page===8&&o.kind==='property'&&canAction(p,page,o)?`<button onclick="sharedBuy('${o.id}')">Compra compartida</button>`:''}<button onclick="deleteOption(${page},'${o.id}')">Eliminar opción</button></div>`).join('')}</div>`;}if(p&&page===-1)html+=`<div class="panel"><h3>Últimos movimientos</h3>${p.history.slice(-8).reverse().map(x=>`<div class="row spread"><span>Día ${x.day} · ${esc(x.name)}</span><b>${eur(x.amount)}</b></div>`).join('')}</div>`;$('content').innerHTML=html}
+function render(){let p=P();if(!p&&S.students.length){selected=S.students[0].id;p=P()}$('student').innerHTML=S.students.map(x=>`<option value="${x.id}" ${x.id===selected?'selected':''}>${esc(x.name)}</option>`).join('')||'<option>Sin alumnos</option>';$('cash').textContent='💰 '+eur(p?.cash);$('health').textContent='❤️ '+(p?.health??'—')+'/10';$('well').textContent='⭐ '+(p?.well??'—')+'/10';$('date').textContent=S.day>28?'Partida finalizada':`Semana ${week()} · Día ${S.day}`;$('nav').innerHTML=[['🏠','Inicio'],...names.map((n,i)=>[icons[i],n]),['📋','Alumnos y evaluación'],['⚙️','Administración']].map(([i,n],j)=>`<button class="${page===j-1?'active':''}" onclick="go(${j-1})">${i} ${n}</button>`).join('');let html='';if(page===-1){let tasks=week()===1?['Salario, vivienda y comida','Transporte','Equipamiento y cultura','Inversiones','Suerte','Ocio','Solidaridad y balance']:['Facturas e impuestos','Supermercado','Cultura','Inversiones','Suerte','Ocio',week()===4?'Solidaridad, IBI y balance final':'Solidaridad y balance'];html=`<div class="panel"><div class="row spread"><h2>📅 Calendario de la partida</h2><button class="primary" onclick="advance()" ${S.day>28?'disabled':''}>Avanzar día →</button></div><div class="calendar">${tasks.map((t,i)=>`<div class="day ${S.day===(week()-1)*7+i+1?'today':''}"><b>${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][i]} ${(week()-1)*7+i+1}</b><p>${t}</p></div>`).join('')}</div></div><div class="grid"><div class="panel"><h3>🏛️ Hacienda pública</h3><div class="big">${eur(S.treasury)}</div></div><div class="panel"><h3>📊 ${S.day>28?'Nota final':'Nota provisional'}</h3><div class="big">${p?(S.day>28&&p.marks.length?roundGrade(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)):'—'}/10</div></div></div>${p?`<div class="panel"><h3>Mi situación</h3>Patrimonio ${eur(val(p))} · Deuda ${eur(p.debts)} · Bonos: ${eur(Object.values(p.vouchers||{}).reduce((a,b)=>a+b,0))} · 💪 Nutrición ${p.nutrition} · 💀 Riesgo ${p.risk}<p>${esc(p.home?.name||'Sin vivienda')} · ${esc(p.vehicle?.name||'Sin transporte')}</p></div>`:''}<div class="panel"><button onclick="addStudent()">＋ Añadir alumno</button> <button onclick="go(14)">Ver todos los alumnos</button></div>`}else if(page===14){html=`<div class="panel"><div class="row spread"><h2>Alumnos y evaluación</h2><button onclick="addStudent()">＋ Alumno</button></div><div class="scroll"><table><tr><th>Alias</th><th>Saldo</th><th>Salud</th><th>Bienestar</th><th>Patrimonio</th><th>Nota</th><th></th></tr>${S.students.map(x=>`<tr><td>${esc(x.name)}</td><td>${eur(x.cash)}</td><td>${x.health}</td><td>${x.well}</td><td>${eur(val(x))}</td><td>${x.marks.length?roundGrade(x.marks.reduce((a,b)=>a+b,0)/x.marks.length):grade(x)}</td><td><button onclick="adjust('${x.id}')">Editar</button> <button onclick="removeP('${x.id}')">×</button></td></tr>`).join('')}</table></div></div>`}else if(page===15){html=`<div class="panel"><h2>Administración</h2><p>Los catálogos se editan desde cada apartado. Los contratos ya adquiridos conservan sus condiciones.</p><div class="row"><button onclick="backup()">Exportar copia JSON</button><button onclick="$('import').click()">Importar copia</button><button onclick="undoLast()">Deshacer</button><button onclick="csv()">Exportar notas CSV</button></div><p class="muted">La versión nueva usa una ruta independiente en Firebase. La partida antigua no se sobrescribe.</p></div>`}else{html=`<div class="panel row spread"><h2>${icons[page]} ${names[page]}</h2>${page===9?'':`<button onclick="edit(${page})">＋ Añadir opción</button>`}</div>`;if(page===9)html+=`<div class="panel"><p>Introduce el resultado de Genially. Si sale una enfermedad, la gravedad se calcula para el alumno seleccionado.</p><button class="primary" onclick="registerGeniallyEvent()">Registrar resultado de Genially</button></div>${eventCatalogOnPage()}`;if(page===11||page===12)html+=publicBudgetSummary(p);if(page===13&&p)html+=`<div class="panel">Donado: ${eur(p.donated)}</div>`;if([7,8].includes(page)&&p)html+=`<div class="panel"><h3>Mis activos</h3>${p.assets.map((a,i)=>`<p>${esc(a.name)} · ${eur(a.value)} ${a.due?'· Vence día '+a.due:`<button onclick="${a.shared?'sellShared':'sell'}(${i})">Vender</button>`}</p>`).join('')||'Sin activos'}</div>`;if(page!==9)html+=`<div class="grid">${catalogGroups(page).map(([title,items])=>catalogGroupHeading(title)+items.map(o=>`<div class="tile"><div class="row spread"><span style="font-size:30px">${esc(o.icon)}</span><button onclick="edit(${page},'${o.id}')">⚙️</button></div><h3>${esc(catalogTitle(page,o))}</h3><b class="money">${page===11?o.day?'Día '+o.day:o.price+' %':eur(o.price)}</b>${page===12?publicCardCosts(p,o):o.kind==='private'?'<small>Servicio privado · paga el alumno</small>':''}<span>❤️ ${o.health||0} · ⭐ ${o.well||0}${o.nutrition!==undefined?' · 💪 Nutrición '+o.nutrition:''}${o.risk?' · 💀 Riesgo '+o.risk:''}</span>${o.week?' <small>Semana '+o.week+'</small>':''}${o.kind==='deposit'?`<small>${o.days} días · ${o.rate}%</small>`:''}${page===9?'':`<button ${!canAction(p,page,o)?'disabled':''} onclick="purchase(${page},'${o.id}')">${o.disabled?'Desactivado':page===12?(o.kind==='private'?'Contratar':healthcareIds.has(o.id)?'Elegir atención':'Conceder'):page===13?'Donar':page===0?(o.entry?'Comprar o alquilar':'Alquilar'):'Elegir'}</button>`}${page===8&&o.kind==='property'&&canAction(p,page,o)?`<button onclick="sharedBuy('${o.id}')">Compra compartida</button>`:''}<button onclick="deleteOption(${page},'${o.id}')">Eliminar opción</button></div>`).join('')).join('')}</div>`;}if(p&&page===-1)html+=`<div class="panel"><h3>Últimos movimientos</h3>${p.history.slice(-8).reverse().map(x=>`<div class="row spread"><span>Día ${x.day} · ${esc(x.name)}</span><b>${eur(x.amount)}</b></div>`).join('')}</div>`;$('content').innerHTML=html}
 function go(n){page=n;render()}function deleteOption(m,id){if(confirm('¿Eliminar del catálogo? Los contratos existentes se conservan.'))act(()=>{let o=list(m).find(x=>x.id===id);if(!o)return;if(m===11||S.students.some(p=>p.owned.some(a=>a.id===id)||p.assets.some(a=>a.id===id)||p.home?.id===id||p.vehicle?.id===id))o.disabled=true;else S.catalog[m]=list(m).filter(x=>x.id!==id)})}function removeP(id){if(confirm('¿Eliminar alumno?'))act(()=>{if(S.students.find(x=>x.id===id)?.assets.some(a=>a.shared))throw Error('Liquida primero la propiedad compartida');if(S.students.some(p=>p.assets.some(a=>a.kind==='peer'&&(p.id===id||a.borrower===id))))throw Error('Liquida antes los préstamos entre compañeros');
 if(reserved393(id)>0)throw Error('Retira antes la oferta de subasta');
 S.students=S.students.filter(x=>x.id!==id)})}function adjust(id){let p=S.students.find(x=>x.id===id);open('Editar alumno',field('name','Alias',p.name)+field('cash','Saldo',p.cash,'number')+field('health','Salud',p.health,'number')+field('well','Bienestar',p.well,'number'),f=>act(()=>{p.name=f.get('name').trim();if(S.students.some(x=>x.id!==p.id&&x.name.toLowerCase()===p.name.toLowerCase()))throw Error('Alias repetido');if(!p.name)throw Error('Alias obligatorio');if(!Number.isFinite(+f.get('cash')))throw Error('Saldo inválido');p.cash=round(Math.max(0,+f.get('cash')));p.health=cap(+f.get('health'));p.well=cap(+f.get('well'));note(p,'Ajuste del profesor')}))}function settings(){open('Parámetros',Object.entries(S.settings).map(([k,v])=>field(k,settingLabel39(k),v,'number')).join(''),f=>act(()=>{let x=Object.fromEntries([...f].map(([k,v])=>[k,+v]));if(Object.entries(x).some(([k,v])=>/^(irpf|wealthRate|financeRate)/.test(k)&&v>100)||x.economyWeight+x.healthWeight+x.wellWeight!==100||x.wealthTarget<=0||x.wealthTarget>100||x.routine>10||[x.materialCap,x.foodWellCap,x.crossThreshold].some(v=>v>10)||[x.marketLimit,x.vehicleDepreciation,x.mortgagePrincipal,x.insuranceCoverage].some(v=>v>100)||x.inheritance>100||Object.values(x).some(v=>!Number.isFinite(v)||v<0))throw Error('Revisa los valores y pesos');S.settings=x}))}function backup(){download('sobreviviendo-copia.json',JSON.stringify(S,null,2))}function csv(){download('notas.csv','Alias;Saldo;Salud;Bienestar;Nota\n'+S.students.map(p=>[p.name.replace(/^\s*[=+@-]/,"'$&").replace(/[;\r\n]/g,' '),p.cash,p.health,p.well,p.marks.length?roundGrade(p.marks.reduce((a,b)=>a+b,0)/p.marks.length):grade(p)].join(';')).join('\n'),'text/csv')}async function undoLast(){if(!undo.length||busy)return;let x=undo[undo.length-1];let ok=await act(()=>{S=clone(x)},false);if(ok)undo.pop()}$('import').onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(x.version!==2||!Array.isArray(x.students)||!Array.isArray(x.catalog)||x.catalog.length!==14)throw Error('Copia incompatible');if(!Number.isInteger(x.day)||x.day<1||x.day>29||!Number.isFinite(x.treasury)||x.treasury<0||!Number.isFinite(x.fund)||x.fund<0||!x.settings||!Array.isArray(x.log)||x.catalog.some(c=>!Array.isArray(c)||c.some(o=>!o||typeof o.id!=='string'||!/^[a-zA-Z0-9_-]+$/.test(o.id)||!Number.isFinite(o.price)))||x.students.some(p=>!p||typeof p.id!=='string'||!/^[a-zA-Z0-9_-]+$/.test(p.id)||!salaries.includes(p.salary)||!Number.isFinite(p.cash)||p.cash<0||!Number.isFinite(p.debts)||p.debts<0||['assets','owned','used','marks','groups','history'].some(k=>!Array.isArray(p[k]))))throw Error('Copia con datos inválidos');if(confirm('¿Reemplazar partida actual?'))act(()=>S=upgrade(x))}catch(e){alert(e.message)}e.target.value=''};$('student').onchange=e=>{selected=e.target.value;render()};function upgrade(x){x.monthStarted??=x.day>1||x.students.some(p=>Object.values(p.history||{}).length>0);upgradeCatalog(x.catalog);applyApprovedIcons(x.catalog);wholeEuroCatalog(x.catalog);wholeEuroState(x);x.settings={...fresh().settings,...x.settings};if(!x.upgrade25){for(let m of [9,11])for(let o of defaults[m])if((o.medical||['11-9','11-10'].includes(o.id))&&!x.catalog[m].some(a=>a.id===o.id))x.catalog[m].push(clone(o));x.upgrade25=true}return x}function start(){ S=upgrade(S);$('auth').hidden=true;$('app').hidden=false;render()}$('demo').onclick=()=>{mode='local';try{S=JSON.parse(localStorage.getItem('sobreviviendo-v2-demo'))||fresh()}catch{S=fresh()}start();$('status').textContent='Prueba local'};$('exit').onclick=async()=>{if(busy)return;if(mode==='cloud')await window.logoutCloud();location.reload()};
