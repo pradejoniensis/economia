@@ -474,11 +474,14 @@ function eventCatalogOnPage(){
     return variants.map(name=>({name,type:catalogTitle(9,option),amount:-option.price,health:option.health,well:option.well}));
   });
   const point=amount=>amount>0?'+'+amount:String(amount||0);
-  return `<div class="panel"><div style="overflow-x:auto">
-    <table><thead><tr><th>Imprevisto</th><th>Tipo</th><th>Dinero</th><th>Salud</th><th>Bienestar</th></tr></thead>
-    <tbody>${[...general,...medical].map(row=>`<tr><td>${esc(row.name)}</td><td>${esc(row.type)}</td><td>${eur(row.amount)}</td>
-      <td>${point(row.health)}</td><td>${point(row.well)}</td></tr>`).join('')}</tbody></table>
-  </div></div>`;
+  return `<div class="grid">${[...general,...medical].map(event=>`
+    <div class="tile">
+      <span aria-hidden="true" style="font-size:30px">${event.type==='Suceso general'?'🍀':'🏥'}</span>
+      <h3>${esc(event.name)}</h3>
+      <small>${esc(event.type)}</small>
+      <b class="money">${event.amount>0?'+':''}${eur(event.amount)}</b>
+      <span>❤️ Salud ${point(event.health)} · ⭐ Bienestar ${point(event.well)}</span>
+    </div>`).join('')}</div>`;
 }
 function illnessCaseName(p,option){
   if(!option)return '';
@@ -640,7 +643,7 @@ function privateBenefit(p,o,module=12){
 }
 function clinicOption(o){
   const name={'12-0':'Sanidad privada','12-1':'Asistencia psicológica privada','12-2':'Urgencias en clínica privada'}[o.id];
-  return {...o,kind:'private',privateFor:o.id,name,health:(o.health||0)*2,well:(o.well||0)*2};
+  return {...o,kind:'private',privateFor:o.id,name,price:round(o.price*2),health:(o.health||0)*2,well:(o.well||0)*2};
 }
 function benefitStatus(p,o){
   try{return {benefit:validateAction(p,12,o)}}catch(error){return {error:error.message}}
@@ -691,17 +694,44 @@ function publicBenefit(p,o){
   if(publicAvailable(o)<amount)throw Error('Presupuesto público insuficiente o reservado para necesidades esenciales');
   return {usage,amount,credit:publicCredits[id]};
 }
+function publicRequirements(o){
+  const requirements={
+    '12-0':'Salud de 7/10 o menos',
+    '12-1':'Bienestar de 7/10 o menos',
+    '12-2':'Salud de 2/10 o menos',
+    '12-7':'Se solicita el mismo día en que se contrata un alquiler',
+    '12-10':'Requiere transporte público'
+  };
+  const details=[requirements[o.id]];
+  if(publicDates[o.id])details.push('Días '+publicDates[o.id].join(', '));
+  if(o.kind==='service')details.push('Una vez por semana');
+  if(o.kind==='aid'){
+    details.push('Patrimonio sin contar el saldo de hasta '+eur(S.settings.aidAssets));
+    details.push('Saldo inferior a '+eur(o.low?S.settings.moderate:S.settings.vulnerable));
+    if(publicCredits[o.id])details.push('Límite adicional de liquidez para el día actual: '+eur(Math.max(40,round((29-S.day)*8))));
+    details.push(o.id==='12-7'?'Una vez por contratación':'Una vez por partida');
+  }
+  details.push(healthcareIds.has(o.id)
+    ?'La vía pública requiere fondos del Tesoro y la privada requiere saldo del alumno'
+    :'Sujeto al presupuesto público disponible para esta categoría');
+  return `<small><strong>Requisitos</strong> · ${esc(details.filter(Boolean).join(' · '))}.</small>`;
+}
 function publicCardCosts(p,o){
   const type=publicOptionType(o);
   if(healthcareIds.has(o.id)){
     const clinic=clinicOption(o);
+    const publicError=p&&benefitStatus(p,o).error;
+    const privateError=p&&benefitStatus(p,clinic).error;
     return `<small><strong>${type}</strong></small>
       <small><strong>Pública</strong> · Tesoro: ${eur(o.price)} · Alumno: ${eur(0)} · +${o.health||0} Salud · +${o.well||0} Bienestar</small>
-      <small><strong>Privada</strong> · Tesoro: ${eur(0)} · Alumno: ${eur(clinic.price)} · +${clinic.health} Salud · +${clinic.well} Bienestar</small>`;
+      <small><strong>Privada</strong> · Tesoro: ${eur(0)} · Alumno: ${eur(clinic.price)} · +${clinic.health} Salud · +${clinic.well} Bienestar</small>
+      ${publicRequirements(o)}
+      ${publicError?`<small>Vía pública bloqueada · ${esc(publicError)}.</small>`:''}
+      ${privateError?`<small>Vía privada bloqueada · ${esc(privateError)}.</small>`:''}`;
   }
   const cost=o.kind==='aid'?'Ayuda máxima: '+eur(o.price):'Tesoro: '+eur(o.price)+' · Alumno: '+eur(0);
   const description=publicUseLabel(p,o);
-  return `<small><strong>${type}</strong></small><small>${esc(cost)}.</small>${description?`<small>${esc(description)}</small>`:''}`;
+  return `<small><strong>${type}</strong></small><small>${esc(cost)}.</small>${publicRequirements(o)}${description?`<small>${esc(description)}</small>`:''}`;
 }
 function publicUseLabel(p,o){
   if(o.kind==='private')return 'El alumno paga '+eur(o.price)+'. Tesoro: '+eur(0)+'.';
